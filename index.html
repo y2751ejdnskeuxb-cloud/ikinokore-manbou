@@ -454,25 +454,53 @@
      止まったらそのステータスが+5され、5つ全部止まった後に
      そのリールだけもう一回回る。
      リールの背景も金色がからせて、数字の目と一目で区別する */
-  .reel.fish { background: #ffe9a8; }
-  .reel .fish-face { display: inline-flex; flex-direction: column; align-items: center; line-height: 1; }
-  .reel .fish-face svg { width: 1.32em; height: .88em; display: block; margin-top: -1px; }
-  .reel .fish-face b { font-size: .62em; font-weight: normal; color: #e01e37; letter-spacing: -.02em; }
+  /* 止まった魚の目は、少し上にずらした「+5」の上端が
+     枠で切り取られないよう、はみ出しを切り取らない */
+  .reel.fish { background: #ffe9a8; overflow: visible; }
+  /* 魚も上の数字も従来より約15%大きくする（魚 1.32em→1.52em、
+     数字 .62em→.71em）。そのままではリールの高さからはみ出すので、
+     数字の行の高さと魚との間隔を詰めて枠内に収める。
+     狭い画面では魚がリールの幅に合わせて縮む。
+     「+5」の表示だけ少し上へずらし（魚本体の位置・大きさは
+     そのまま）、数字と魚の間隔を少し広げる。
+     通常の魚は「+5」とセットで全体をほんの少しだけ下へずらす
+     （間隔・大きさはそのまま。虹色魚には付けない） */
+  .reel .fish-face { display: inline-flex; flex-direction: column; align-items: center; line-height: 1; max-width: 100%; }
+  .reel .fish-face:not(.rainbow-face) { position: relative; top: .08em; }
+  .reel .fish-face svg { width: 1.52em; height: auto; max-width: 100%; display: block; margin-top: -.1em; }
+  .reel .fish-face b { font-size: .71em; line-height: .85; font-weight: normal; color: #e01e37; letter-spacing: -.02em; position: relative; z-index: 1; transform: translateY(-.16em); }
   /* フィーバーでだけ出る虹色魚の目（従来の+7の代わり）。
      表示は通常の魚と同じ形で、上に「+10」・下に虹色の魚を
      縦に並べる。リールの背景も薄い虹色にして、通常の魚や
      数字の目と一目で区別する。「+10」の文字も虹色にする */
+  /* 止まった虹色魚の目は枠から少しはみ出してよいので、
+     はみ出しを切り取らない（回転中は従来通り枠内で切り取る） */
   .reel.rainbow-fish {
     background: linear-gradient(115deg, #ffd7d7, #ffe7bd, #fff6b8, #d3f2dc, #cdeffb, #e2d9ff, #ffd7e8);
+    overflow: visible;
   }
+  /* 虹色魚は通常の魚よりさらに大きくする。上の「+10」は
+     従来より約30%大きいまま（数字 .68em→.88em）で位置だけ
+     少し上へずらし、魚本体はさらに大きくして
+     （1.72em→2em）リールの枠から少しはみ出させる。
+     狭い画面でもリールの幅に合わせて縮まないよう、
+     幅の上限を外してはみ出しを許す */
+  .reel .rainbow-face { flex: none; max-width: none; }
+  .reel .rainbow-face svg { width: 2em; max-width: none; margin-top: -.17em; }
+  /* 「+10」は行の高さ（.76）が詰まっていて、「0」の下端が
+     文字の箱からはみ出す。虹色は背景を文字の形で切り抜く
+     塗り方なので、箱の外に出た下端には色が付かず切れて
+     見える。下に余白を足して塗り範囲を広げ、その分だけ
+     下の余白を引いて魚との間隔・全体の位置は変えない */
   .reel .rainbow-face b {
-    font-size: .68em;
+    font-size: .88em; line-height: .76;
+    padding-bottom: .18em; margin-bottom: -.18em;
     background: linear-gradient(90deg, #e01e37, #ff8a00, #d9a400, #1f9d55, #1e88c7, #7d3cbe);
     -webkit-background-clip: text; background-clip: text;
     color: transparent;
   }
-  /* フィーバーでだけ出る+5・+6はさらに目立つ色にし、
-     数字が大きいほど文字も大きくする（リールの枠から少し
+  /* フィーバーでだけ出る+5・+6はさらに目立つ色にし、文字も
+     大きくする（+5も+6も同じ約1.3倍。リールの枠から少し
      はみ出してもよい）。大きさはリールの文字サイズに対する
      倍率なので、画面が低い時の縮小にも追従する。
      太字にはせず、縁取りの影も付けない。
@@ -486,16 +514,17 @@
     text-shadow: 2px 2px 0 rgba(255,209,102,.8);
   }
   .reel .plus6 {
-    font-size: 1.55em;
+    font-size: 1.3em;
     background: linear-gradient(180deg, #ff8a00, #e01e37 55%, #7d3cbe);
     -webkit-background-clip: text; background-clip: text;
     color: transparent;
   }
   /* 大きな目が出ているリールは、はみ出しを切り取らない。
-     ルーレット自体も手前に出して、はみ出した文字が隣の
-     ルーレットの背景に隠れないようにする */
+     ルーレット自体も手前に出して、はみ出した文字や魚が隣の
+     ルーレットの背景に隠れないようにする（魚・虹色魚も同じ） */
   .reel:has(> .plus5), .reel:has(> .plus6) { overflow: visible; }
-  .slot:has(> .reel > .plus5), .slot:has(> .reel > .plus6) { z-index: 2; }
+  .slot:has(> .reel > .plus5), .slot:has(> .reel > .plus6),
+  .slot:has(> .reel.fish), .slot:has(> .reel.rainbow-fish) { z-index: 2; }
   /* 止まった瞬間の拡大（reelPop）は、大きな目では倍率を抑えて
      隣のルーレットへ大きく被らないようにする */
   .reel.stopped .plus5, .reel.stopped .plus6,
@@ -853,15 +882,6 @@
   </div>
 </div>
 
-<!-- 虹色魚の体の虹色グラデーション（リール内のSVGから参照する） -->
-<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
-<linearGradient id="rainbowFishGrad" x1="0" y1="0" x2="1" y2="0">
-<stop offset="0" stop-color="#ff5c5c"/><stop offset=".2" stop-color="#ff9f43"/>
-<stop offset=".4" stop-color="#ffd166"/><stop offset=".6" stop-color="#57c785"/>
-<stop offset=".8" stop-color="#4fc3e8"/><stop offset="1" stop-color="#b18cff"/>
-</linearGradient>
-</defs></svg>
-
 <script>
 (function () {
   "use strict";
@@ -876,22 +896,22 @@
   ];
   /* 成長度バーは1周で最大60。通常は1回まわすごとに+10で6回で満タン。
      フィーバー中は成長度が1回で+1だけ上昇する（下のフィーバー設定参照）。
-     満タンでその周のイベントが発生し、突破するとバーが0に戻って
-     二段階大きくなる。MAX_LAP（10周目）のイベントを突破して
+     満タンでその周のイベントが発生し、突破するとバーが0に戻る。
+     MAX_LAP（10周目）のイベントを突破して
      10歳になると、おとなになってクリア画面が出る。クリア画面の
      「もっと生きのこる！」を押すと、ステータス・サイズ・段階表示
      （おとな）はそのままに11周目から続きが遊べ、ゲームオーバーに
      なるまで無制限に継続する（11周目以降を突破しても特別な表示は
      一切出さない）。
-     大きさの段階は、従来の初期サイズを0として数える。
-     あかちゃんの初期サイズは従来より二段階小さい-2で、1回突破する
-     ごとに二段階ずつ大きくなり（-2→0→2→…→16→18）、
-     10回突破して10歳になった時に最大サイズ（段階18）に達して
-     それ以上は大きくならない
-     （SIZE_INITIAL_STAGE／SIZE_STAGES_PER_BREAKTHROUGH／SIZE_MAX_STAGE）。
-     1段階あたりの大きさの増え方は従来のままなので、最大サイズは
-     従来の最大（段階10）より大きくなる。10歳でおとなになって
-     クリアする時点がちょうど最大サイズ（段階18）になる。
+     マンボウの大きさは年齢ではなく総ステータス（5つの合計）に
+     連動する。初期（総ステータス5）は約0.5倍で、総ステータスが
+     50増えるごとに+0.06倍ずつ大きくなる（総ステータス100で
+     0.62倍、500で1.1倍、1000で1.7倍、2000で2.9倍）。
+     ステータスが増えるたびになめらかに少しずつ大きくなり、
+     上限はないので「もっと生きのこる！」で続けるとさらに
+     大きくなる（SIZE_BASE_SCALE／SIZE_SCALE_PER_50_TOTAL／
+     manbouScaleForTotal）。年齢・段階ラベルは従来どおり年齢で
+     切り替わり、タイトル画面のマンボウ（2.15倍）も変わらない。
      判定の幅は lapRange の式で
      周ごとに自動的に決まる。 */
   var GROWTH_PER_SPIN = 10;
@@ -914,16 +934,25 @@
        確定した+1か+10のどちらか一方だけが加算され、両方は入らない
      - フィーバー中は成長度が1回で+1だけ上昇し、ルーレットは5つとも
        +0〜+6と虹色魚の範囲になる（虹色魚は従来の+7の代わり）
+     - フィーバー中はマンボウの後ろを魚群（30匹）が流れ、その中に
+       虹色の魚（6匹）が紛れて泳ぐ。魚群系モード（弱・強）中に
+       フィーバーになったら、モードの魚群は出さずフィーバー用の
+       魚群を優先する（魚群は二重にならない。もともといた魚は
+       そのまま残り、弱い版では残りの魚が少しずつ入ってくる）。
+       クラゲ系・チンアナゴ系モード中はその生物を残したまま、
+       フィーバー魚群と重なって表示される。フィーバーが終わったら
+       魚群は左へ泳ぎ去って消える。マンボウ本体はフィーバー中も
+       通常の色のまま（大きさの脈動だけ残る）
      - フィーバー初期確率は+0から 0/0/0/20/25/20/20/15%
        （最後の15%が虹色魚）。
        フィーバーで回すたびに次の回の確率が変わる：
-       上がるのは+0・+5・+6・虹色魚で、それぞれ+0.5%ずつ増える
+       上がるのは+0・+5・+6・虹色魚で、それぞれ+1%ずつ増える
        （上限は各25%。25%に達した目はそれ以上上がらない）。
        減る側（ドナー）は+1→+2→+3→+4の順（初期確率で+1・+2は
        0%なので実際は+3→+4の順）で、その合計分だけ
        ドナーが減る。ドナーの残りが配分に足りない回はドナーを
        0にして、残り分を+0優先・次に大きい目（虹色魚,+6,+5）の順に
-       +0.5%ずつ配分する。+4まで減り切ったらそこで止まり、
+       +1%ずつ配分する。+4まで減り切ったらそこで止まり、
        最終的に+0・+5・+6・虹色魚が25%ずつ（+1〜+4は0%）になる。
        合計は常に100%。
      - 虹色魚が出たらそのパラメータに+10し、5つ全部止まった後、
@@ -988,8 +1017,11 @@
      戻り、弱い版・強い版どちらも生き物が少しずつ去っていく
      見た目になる（弱い版から通常モードに戻る時と同じ去り方）。
      そのスピンではモード突入抽選をしない。フィーバーに
-     なった時はモードの見た目もそのまま残り、フィーバーが
-     終わった時に通常モードに戻る。試練イベントに入った時点で
+     なった時は、クラゲ系・チンアナゴ系は見た目もそのまま残って
+     フィーバー魚群（虹色魚が紛れた魚群）と重なり、魚群系は
+     モードの魚群を出さずフィーバー魚群を優先する（二重に
+     しない）。どちらもフィーバーが終わった時に通常モードに
+     戻る。試練イベントに入った時点で
      終了するのは従来通り。そのスピンでバーが満タンになってイベントに
      入る場合はモード突入・強化・通常モードへの変化をせず
      イベントを優先する。
@@ -1031,7 +1063,7 @@
      （最後の15%が虹色魚。確率表の上では従来の+7枠をそのまま
      虹色魚枠として使う。フィーバー中は state.feverWeights が
      回すたびに変化する。上がるのは+0・+5・+6・虹色魚で
-     各+0.5%ずつ・上限各25%、減るのは+1→+4の順。
+     各+1%ずつ・上限各25%、減るのは+1→+4の順。
      フィーバー中に通常の魚は出ない）。
      虹色魚が出たらそのステータスに+10し、5つのリールが全部
      止まった後に、虹色魚が出たリールだけ（複数なら全部）
@@ -1066,21 +1098,22 @@
      （従来の+7枠をそのまま使うので、上昇の仕組みもそのまま） */
   var FEVER_INITIAL_WEIGHTS = [0, 0, 0, 20, 25, 20, 20, 15];
   var FEVER_RISING_VALUES = [0, 5, 6, 7];  // フィーバーで確率が上がる目（7は虹色魚枠）
-  var FEVER_RISE_STEP = 0.5;               // 回すたびに上がる目の上昇幅（%）
+  var FEVER_RISE_STEP = 1;               // 回すたびに上がる目の上昇幅（%）
   var FEVER_WEIGHT_CAP = 25;               // 上がる目の上限（%）
   var MAX_LAP = 10;   // 10周目のイベントを突破して10歳になるとおとなになってクリア
-  /* 大きさの段階：従来の初期サイズ＝0、従来の最大サイズ＝10。
-     初期は従来より二段階小さい-2から始まり、イベントを1回突破する
-     ごとに二段階ずつ大きくなる。10回突破して10歳になった時に
-     最大（18）に達し、それ以降はそのまま。
-     SIZE_REFERENCE_STAGE は描画倍率への換算の基準で、従来の最大
-     だった段階10を100として数える。これを基準のままにすることで
-     1段階あたりの大きさの増え方が従来と変わらず、段階18では
-     180になって従来の最大より大きく描かれる。 */
-  var SIZE_INITIAL_STAGE = -2;
-  var SIZE_STAGES_PER_BREAKTHROUGH = 2;
-  var SIZE_MAX_STAGE = 18;
-  var SIZE_REFERENCE_STAGE = 10;
+  /* マンボウの大きさ（描画倍率）は総ステータス連動。
+     倍率＝0.5＋総ステータス÷50×0.06 で、初期（総ステータス5）は
+     約0.5倍、総ステータス100で0.62倍、500で1.1倍、1000で1.7倍、
+     2000で2.9倍になる。上限は付けない。
+     実際の描画では state.displayScale がこの目標倍率へ
+     なめらかに追従するので、ステータスが増えるたびに
+     少しずつ大きくなる。タイトル画面のマンボウ（2.15倍）は
+     この式を使わず従来どおり固定。 */
+  var SIZE_BASE_SCALE = 0.5;
+  var SIZE_SCALE_PER_50_TOTAL = 0.06;
+  function manbouScaleForTotal(total) {
+    return SIZE_BASE_SCALE + (total / 50) * SIZE_SCALE_PER_50_TOTAL;
+  }
   /* 年齢の数え方：最初は0歳で、イベントを突破するたびに1歳増える
      （1周目0歳、2周目1歳、3周目2歳…10周目9歳）。10周目を突破して
      クリアした時点で10歳になり、「もっと生きのこる！」の11周目も
@@ -1107,7 +1140,7 @@
      専用の動きがある間はそちらを優先する。 */
   var MANBOU_CENTER_X = 120, MANBOU_CENTER_Y = 99;
   var MANBOU_EVENT_X = 102, MANBOU_EVENT_Y = 94;
-  var WAIT_MSG = "もっと成長できる！<br>もう一回まわそう！";
+  var WAIT_MSG = "もっと成長できる！<br>どんどんまわそう！";
   var INITIAL_MSG = "ルーレットを <span class='hl'>タップ</span>して まわそう！<br>バーが 満タンになると イベント発生！<br>ステータスを 育てて 乗り切ろう！";
   /* 試練イベント定義（判定用ステータスはイベントごとに2種類か3種類）。
      バーが満タンになるたびに、この9つからランダムに1つを等確率で
@@ -1177,7 +1210,7 @@
     state = {
       growth: 0,              // 現在の周の成長度（0〜GROWTH_MAX）
       lap: 1,                 // 現在の周（1始まり）
-      displayProgress: SIZE_INITIAL_STAGE / SIZE_REFERENCE_STAGE * 100,  // 大きさ描画用 -20〜180（段階-2〜18。なめらかに追従）
+      displayScale: manbouScaleForTotal(5),  // 大きさ描画用の倍率（初期は総ステータス5で約0.5倍。目標倍率へなめらかに追従）
       stats: { hp: 1, speed: 1, brain: 1, health: 1, luck: 1 },
       talentKeys: rollTalentKeys(),  // 得意なパラメータ（隠しステータス。表示しない。「もっと生きのこる！」では引き継ぎ、新しいプレイで引き直し）
       phase: "idle",          // title / idle / feverWait / feverMiss / spinning / event / eventWait / dice / judging / over / clear
@@ -1192,6 +1225,9 @@
       modeUpgradeElapsed: null, // 弱い版が強い版に変わってからの秒数（追加の生き物の登場アニメ用。nullは未強化）
       modeLeaveId: null,      // モードが終わって通常モードに戻った時、去っていく生き物のモードid（nullは退場中ではない）
       modeLeaveElapsed: null, // 生き物が去り始めてからの秒数（退場アニメ用。nullは退場中ではない）
+      feverSchoolElapsed: null,   // フィーバー魚群の登場からの秒数（nullは魚群なし。フィーバー終了後の退場中も残る）
+      feverSchoolBaseCount: 0,    // フィーバー突入時に既にいた魚群モードの魚の数（弱10／強30／それ以外0。その分は登場アニメなし）
+      feverSchoolLeaveElapsed: null, // フィーバー魚群が去り始めてからの秒数（nullは退場中ではない）
       feverWeights: FEVER_INITIAL_WEIGHTS.slice(),  // フィーバー現在の確率（+0〜+6と虹色魚枠、合計100）
       feverDonor: 1,         // 確率が減る側の目（+1から始まり+2,+3,+4と移る）
       feverSpinCount: 0,     // 今のフィーバーで回した回数（突入したスピンを含む。フィーバー終了で0に戻る）
@@ -1286,8 +1322,8 @@
   }
   /* 現在の年齢。イベント突破回数そのもので、最初は0歳、
      突破のたびに1歳増える。クリア直後はまだ lap が10のままなので、
-     突破回数は lap-1 と MAX_LAP の大きい方で数える（targetProgress の
-     大きさの段階と同じ数え方。「もっと生きのこる！」で lap が進めば
+     突破回数は lap-1 と MAX_LAP の大きい方で数える
+     （「もっと生きのこる！」で lap が進めば
      lap-1 がそのまま年齢になる）。段階表示・結果画面・
      タイトルの最高年齢記録はすべてこの年齢を使う。 */
   function currentAge() {
@@ -1301,6 +1337,9 @@
      body の fever クラスで画面全体の虹色グラデーション点滅が付き、
      テキストウインドウ最下部の「（+0が出るまで継続！）」も
      text-window の fever クラスで表示される。
+     突入時は虹色魚が紛れたフィーバー魚群の登場を始め
+     （魚群系モード中は既にいる魚の分だけ登場を省く）、
+     終了時は魚群が左へ泳ぎ去る退場を始める。
      フィーバー終了・イベント・リトライ等で setFever(false) が
      呼ばれれば、すべて通常の見た目に戻る。 */
   /* フィーバーの確率を初期値に戻す（フィーバーが切れた時と
@@ -1311,10 +1350,10 @@
   }
   /* フィーバーで1回回した後、次の回の確率へ進める。
      上がるのは+0・+5・+6・虹色魚（FEVER_RISING_VALUES。虹色魚は
-     添字7の枠）で、上限25%に達していない目がそれぞれ+0.5%ずつ増え、
+     添字7の枠）で、上限25%に達していない目がそれぞれ+1%ずつ増え、
      その合計分だけドナー（+1→+2→+3→+4の順）が減る。ドナーの
      残りが足りない回はドナーを0にして、残り分を+0優先・次に
-     大きい目（虹色魚,+6,+5）の順に+0.5%ずつ配分する。+4まで
+     大きい目（虹色魚,+6,+5）の順に+1%ずつ配分する。+4まで
      減り切ったらそこで止まり、+0・+5・+6・虹色魚が25%ずつ
      （+1〜+4は0%）になる。合計は常に100%を維持する。
      虹色魚の回り直しでは呼ばない（本回転1回につき1回だけ進める）。 */
@@ -1328,7 +1367,7 @@
     if (state.feverDonor > 4) return;   // +4まで減り切った（最終形）
     var donor = state.feverDonor;
     var available = w[donor];
-    /* その目が今回増える分（上限25%を超えない範囲で最大+0.5%） */
+    /* その目が今回増える分（上限25%を超えない範囲で最大+1%） */
     function increment(r) {
       return Math.min(FEVER_RISE_STEP, FEVER_WEIGHT_CAP - w[r]);
     }
@@ -1354,7 +1393,26 @@
   }
   function setFever(on) {
     var turningOn = !!on && !state.fever;
+    var turningOff = !on && state.fever;
     state.fever = !!on;
+    /* フィーバー魚群（虹色魚が紛れた魚群）の出入り。
+       突入時は魚群系モードで既に泳いでいる魚（弱10匹／強30匹）を
+       そのまま引き継ぎ、足りない分だけが少しずつ入ってくる
+       （モードの魚群自体は drawModeVisual が出さないので
+       二重にならない）。クラゲ系・チンアナゴ系や通常モードでは
+       魚群が最初から入ってきて、その生物と重なる。
+       終了時は魚群が左へ泳ぎ去って消える退場を始める
+       （退場が終わるまで feverSchoolElapsed を残し、loop が消す）。
+       フィーバーでない時に setFever(false) が呼ばれても
+       （イベント・リトライ等）退場は始まらない */
+    if (turningOn) {
+      state.feverSchoolBaseCount =
+        state.mode === "school" ? 30 : (state.mode === "schoolWeak" ? 10 : 0);
+      state.feverSchoolElapsed = 0;
+      state.feverSchoolLeaveElapsed = null;
+    } else if (turningOff && state.feverSchoolElapsed !== null) {
+      state.feverSchoolLeaveElapsed = 0;
+    }
     /* 突入時は初期確率から、終了時は初期確率へリセット。
        今のフィーバーの回数も突入時・終了時に0に戻す
        （突入したスピン自体は startSpin で1と数える。
@@ -1410,24 +1468,13 @@
     state.modeLeaveId = null;
     state.modeLeaveElapsed = null;
   }
-  /* 大きさの目標（-20〜180）。バーが溜まっていく間は大きさを変えず、
-     イベント突破の瞬間だけ二段階大きくなる。段階は初期-2から
-     1回突破ごとに+2ずつ増えて（-2→0→2→…→16→18）、
-     10回突破して10歳になった時に180＝最大サイズに達し、
-     それ以上は大きくならない。換算の基準（段階10＝100）は
-     従来のままなので、1回突破ごとの大きさの増え方は変わらず、
-     最大サイズは従来の最大（100）より大きくなる。
-     10歳でおとなになってクリアする時点がちょうど最大サイズになる。
-     クリア直後はまだ lap が10のままなので、突破回数は
-     lap-1 と MAX_LAP の大きい方で数える（続きで lap が進めば
-     lap-1 がそのまま突破回数になる）。
-     displayProgress がなめらかに追従するので、突破時に
-     ぐっと大きくなる動きになる。 */
-  function targetProgress() {
-    var breakthroughs = Math.max(state.lap - 1, state.cleared ? MAX_LAP : 0);
-    var stage = Math.min(SIZE_MAX_STAGE,
-      SIZE_INITIAL_STAGE + breakthroughs * SIZE_STAGES_PER_BREAKTHROUGH);
-    return stage / SIZE_REFERENCE_STAGE * 100;
+  /* 大きさの目標倍率。現在の総ステータスから
+     manbouScaleForTotal（0.5＋総ステータス÷50×0.06、上限なし）
+     で決まる。displayScale がなめらかに追従するので、
+     ルーレットでステータスが増えるたびに少しずつ大きくなる。
+     年齢・イベント突破では大きさは変わらない。 */
+  function targetManbouScale() {
+    return manbouScaleForTotal(totalStats());
   }
   /* バー満タン時に呼ばれる。9イベントから等確率で1つ抽選し、
      その周の判定の幅を付けて返す。突破済みの周では null。 */
@@ -2066,19 +2113,13 @@
     /* 体の色は濃く・はっきりさせて、ほぼ不透明でくっきり見える
        ようにする（描画自体の不透明度は元々最大で、薄く見えたのは
        海の色に近い淡い配色のため）。
-       フィーバー中は体とヒレが虹色に移り変わる：色相が時間で
-       巡回し、体の左右でも少しずらして虹の帯が流れて見える。
-       輪郭・目・口・ほっぺは従来の色のまま残す。
-       動きを減らす設定では色相を固定して静かな虹色にする */
-    var feverRainbow = state.fever && !dead;
-    var hueBase = reducedMotion ? 0 : t * 150;
-    function rainbow(shift, light) {
-      var hue = ((hueBase + shift) % 360 + 360) % 360;
-      return "hsl(" + hue.toFixed(0) + ", 78%, " + light + "%)";
-    }
+       フィーバー中もマンボウ本体は通常の色のままにする
+       （虹色になるのは後ろを流れる魚群の中の虹色魚と、
+       「フィーバー！」の文字・画面の虹色フラッシュだけ。
+       大きさの脈動は drawScene 側で残す） */
     var OUT = "#0f2f42";
-    var FIN = feverRainbow ? rainbow(45, 56) : "#6b97a3";
-    var FIN_D = feverRainbow ? rainbow(45, 43) : "#4d7d8c";
+    var FIN = "#6b97a3";
+    var FIN_D = "#4d7d8c";
     // 背ビレ・尻ビレ（体の後ろ側・右寄り）
     fillTri(6, -17, 23, -37 + flap * .6, 25, -12, FIN, OUT);
     fillTri(6, 17, 23, 37 - flap * .6, 25, 12, FIN, OUT);
@@ -2087,23 +2128,16 @@
       var ty = -15 + i * 5;
       px(23, ty, 4 + (i % 2), 4, i % 2 ? FIN_D : FIN);
     }
-    // 体（フィーバー中は虹色、それ以外は濃いめの通常色）
+    // 体（フィーバー中も濃いめの通常色のまま）
     fillEllipse(0, 0, 26, 24, function (nx, ny, x, y) {
       var hash = ((x * 37 + y * 91) % 23 + 23) % 23;
-      if (feverRainbow) {
-        var shift = (nx + 1) * 38;   // 左右で色相をずらして虹の帯にする
-        var light = ny < -0.35 ? 57 : (ny > 0.45 ? 79 : 67);
-        if (hash === 0 && ny < 0.4) light = 45;            // 斑点
-        if (hash === 7 && ny < 0.1) light = 74;
-        return rainbow(shift, light);
-      }
       var base = ny < -0.35 ? "#6f8f9a" : (ny > 0.45 ? "#e3d9b8" : "#a3bab2");
       if (hash === 0 && ny < 0.4) base = "#6d8f99";       // 斑点
       if (hash === 7 && ny < 0.1) base = "#93acae";
       return base;
     }, OUT);
     // エラの線
-    for (var gy = -9; gy <= 9; gy += 2) px(-9 - Math.round(Math.cos(gy / 9 * 1.4) * 2), gy, 1.4, 1.4, feverRainbow ? rainbow(20, 38) : "#4a6d7a");
+    for (var gy = -9; gy <= 9; gy += 2) px(-9 - Math.round(Math.cos(gy / 9 * 1.4) * 2), gy, 1.4, 1.4, "#4a6d7a");
     // 胸ビレ（パタパタ）
     fillEllipse(3, 8 + flap * .55, 7.5, 4.2, function () { return FIN_D; }, OUT);
     // ほっぺ・口（飲み込み中は大きく開く）
@@ -2720,6 +2754,10 @@
   }
 
   /* ================= 特殊モードの見た目 =================
+     フィーバー中は虹色魚が紛れた魚群がマンボウの後ろを流れ
+     （drawFeverSchool）、魚群系モードの魚群は出さずに
+     フィーバー魚群を優先する。クラゲ系・チンアナゴ系は
+     そのまま残してフィーバー魚群と重ねる。
      魚群／クラゲ／チンアナゴの3種類と、その弱い版
      （魚群すこし＝魚10匹／クラゲ1匹／チンアナゴ1本）。
      弱い版は同じ描画で数を減らすだけ。弱い版が強い版になると
@@ -2767,7 +2805,11 @@
       gold: sfi % 7 === 3                  // たまに金色の魚
     });
   }
-  function drawSmallFish(x, y, ang, s, t, phase, gold, alpha) {
+  /* 小さい魚1匹。gold は金色の魚、rainbow はフィーバー魚群に
+     紛れる虹色魚で、体に虹の帯が流れ（色相が時間で巡回し、
+     頭から尾へもずらす）、尾ビレ・背ビレも虹色の端の色になる。
+     動きを減らす設定では色相を固定して静かな虹色にする */
+  function drawSmallFish(x, y, ang, s, t, phase, gold, alpha, rainbow) {
     ctx.save();
     ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
     ctx.translate(x, y);
@@ -2776,14 +2818,22 @@
     if (Math.cos(ang) < 0) ctx.scale(1, -1);  // 左向きでも背が上になるように
     var flap = Math.sin(t * 11 + phase * 3) * 2.2;
     var OUT = "#173a4d";
-    var back = gold ? "#e8a93d" : "#4aa3c7";
+    var hueBase = reducedMotion ? 0 : t * 120 + phase * 40;
+    function rainbowColor(shift, light) {
+      var hue = ((hueBase + shift) % 360 + 360) % 360;
+      return "hsl(" + hue.toFixed(0) + ", 88%, " + light + "%)";
+    }
+    var back = rainbow ? rainbowColor(300, 60) : (gold ? "#e8a93d" : "#4aa3c7");
     var belly = gold ? "#ffe08a" : "#d9f2f7";
     // 尾ビレ（パタパタ）
     fillTri(-5, 0, -10.5, -3.8 + flap, -10.5, 3.8 + flap, back, OUT);
     // 背ビレ
-    fillTri(-1.5, -2.4, 1.5, -5.2, 3, -2.2, back, OUT);
-    // 体（上が濃く下が白い）
-    fillEllipse(0, 0, 6.8, 3.1, function (nx, ny) { return ny < -0.15 ? back : belly; }, OUT);
+    fillTri(-1.5, -2.4, 1.5, -5.2, 3, -2.2, rainbow ? rainbowColor(150, 60) : back, OUT);
+    // 体（通常は上が濃く下が白い。虹色魚は頭から尾へ虹の帯）
+    fillEllipse(0, 0, 6.8, 3.1, function (nx, ny) {
+      if (rainbow) return rainbowColor((nx + 1) / 2 * 300, ny < -0.15 ? 56 : 68);
+      return ny < -0.15 ? back : belly;
+    }, OUT);
     // 目
     px(3.2, -1.3, 1.7, 1.7, OUT);
     px(3.7, -1.1, 0.8, 0.8, "#ffffff");
@@ -2807,6 +2857,51 @@
       // 小さい魚ほど遠くにいるように薄く描く
       var alpha = e * (0.55 + (f.size - 0.72) * 0.75);
       drawSmallFish(x, y, ang, f.size, t, f.phase, f.gold, alpha);
+    });
+  }
+
+  /* --- フィーバー魚群：虹色魚が紛れた魚群がマンボウの後ろを
+         一方向（右から左へ）に流れていく。手前には出てこない。
+         魚は魚群モードと同じ30匹（同じ位置・速さ・大きさ）で、
+         5匹に1匹（6匹）が少し大きめの虹色魚になる。
+         魚群系モード中にフィーバーになった場合は、既に泳いでいる
+         魚（弱10匹／強30匹）はそのまま残って一部が虹色魚になり、
+         足りない分だけが右から少しずつ入ってくる（モードの魚群は
+         drawModeVisual が出さないので二重にならない）。
+         それ以外（通常・クラゲ系・チンアナゴ系）では魚群が
+         最初から右から入ってきて、クラゲ・チンアナゴとは重なる。
+         フィーバーが終わったら、魚群は左へ泳ぎ去りながら
+         薄くなって消える（退場が終わると loop が状態を消す） --- */
+  function drawFeverSchool(t, layer) {
+    if (layer !== "back") return;          // 常にマンボウの後ろだけを流れる
+    if (state.feverSchoolElapsed === null) return;
+    var elapsed = state.feverSchoolElapsed;
+    var baseCount = state.feverSchoolBaseCount;
+    var leaveElapsed = state.feverSchoolLeaveElapsed;
+    /* 虹色魚は突入直後に少しだけ大きくなって目立つ
+       （既にいた魚が虹色に変わる時も、パッと切り替わらず
+       少し膨らむ動きで分かるようにする） */
+    var rainbowGrow = 1 + 0.22 * easeOutCubic(elapsed / 0.5);
+    SCHOOL_FISH.forEach(function (f, i) {
+      var enterE = i < baseCount ? 1
+        : easeOutCubic((elapsed - (i - baseCount) * 0.03) / 0.7);
+      var leaveE = leaveElapsed === null ? 1
+        : 1 - easeOutCubic((leaveElapsed - i * 0.02) / 0.55);
+      var e = enterE * leaveE;
+      if (e <= 0) return;
+      // 右から入って左へ流れ、画面外で右端に戻る（魚群モードと同じ）
+      var span = W + 44;
+      var x = ((f.offset - t * f.speed) % span + span) % span - 22;
+      // 登場時は右から流れ込み、フィーバー終了時は左へ泳ぎ去る
+      x += (1 - enterE) * 70;
+      if (leaveElapsed !== null) x -= (1 - leaveE) * 90;
+      var y = f.laneY + Math.sin(t * 1.7 + f.phase) * 3.4;
+      var ang = Math.PI + Math.cos(t * 1.7 + f.phase) * 0.09;  // 左向き＋上下のゆらぎ
+      var rainbow = i % 5 === 2;   // 30匹中6匹が虹色魚
+      // 小さい魚ほど遠くにいるように薄く描く。虹色魚は濃く目立たせる
+      var alpha = e * (rainbow ? 0.96 : 0.55 + (f.size - 0.72) * 0.75);
+      drawSmallFish(x, y, ang, f.size * (rainbow ? rainbowGrow : 1),
+        t, f.phase, f.gold && !rainbow, alpha, rainbow);
     });
   }
 
@@ -2931,6 +3026,12 @@
        modeUpgradeElapsed を退場の間そのまま残してある */
     var modeId = state.mode || state.modeLeaveId;
     if (!modeId) return;
+    /* フィーバー中は魚群系モードの魚群を出さず、虹色魚が紛れた
+       フィーバー魚群を優先する（魚群を二重にしない）。
+       クラゲ系・チンアナゴ系はそのまま出して重ねる。
+       フィーバー終了後の魚群の退場中は、次に入った魚群系モードと
+       短く重なることがあるが、退場と登場の入れ替わりとしてそのままにする */
+    if (state.fever && (modeId === "school" || modeId === "schoolWeak")) return;
     var leaveElapsed = state.mode ? null : state.modeLeaveElapsed;
     var upgraded = state.modeUpgradeElapsed !== null;
     if (modeId === "school") drawModeSchool(t, layer, 30, upgraded ? 10 : null, leaveElapsed);
@@ -3115,11 +3216,11 @@
 
     // マンボウの位置・大きさ（脅威の描画でも口の位置などに使う）
     var mb = state.manbou;
-    var targetScale = 0.8 + (state.displayProgress / 100) * 0.62;
+    var targetScale = state.displayScale;
     if (mb.gulp) targetScale *= 1 + Math.sin(t * 16) * 0.035;   // 飲み込みの脈動
     /* フィーバー中は今のサイズを中心に±5.5%ほど、少し大きく
        なったり小さくなったり脈打つ（周期1.8秒で「フィーバー！」
-       表示の拡大縮小と合わせる。体の虹色化は drawManbou 側。
+       表示の拡大縮小と合わせる。本体は通常の色のまま。
        動きを減らす設定では脈打たせない） */
     if (state.fever && !mb.dead && !reducedMotion) {
       targetScale *= 1 + Math.sin(t * Math.PI * 2 / 1.8) * 0.055;
@@ -3171,7 +3272,8 @@
         drawNetWall(t, hz);
       }
     }
-    drawModeVisual(t, "back");   // 特殊モード（マンボウの後ろ側）
+    drawFeverSchool(t, "back");  // フィーバー魚群（虹色魚入り・マンボウの後ろ側）
+    drawModeVisual(t, "back");   // 特殊モード（マンボウの後ろ側。魚群系はフィーバー中は出ない）
     ctx.save();
     ctx.globalAlpha = Math.max(0, Math.min(1, mb.alpha));
     drawManbou(mbX, mbY, targetScale * mb.scaleMul, t, mb.dead, mb.gulp);
@@ -3232,12 +3334,23 @@
         state.modeUpgradeElapsed = null;   // 退場のために残していた分もここで消す
       }
     }
+    if (state.feverSchoolElapsed !== null) state.feverSchoolElapsed += dt;   // フィーバー魚群の登場
+    if (state.feverSchoolLeaveElapsed !== null) {   // フィーバー魚群が去っていく変化
+      state.feverSchoolLeaveElapsed += dt;
+      /* 最後の魚（0.02秒ずつずれて0.55秒かけて去る）まで
+         約1.13秒かかるので、去り終わるまで描き続けてから消す */
+      if (state.feverSchoolLeaveElapsed > 1.25) {
+        state.feverSchoolLeaveElapsed = null;
+        state.feverSchoolElapsed = null;
+        state.feverSchoolBaseCount = 0;
+      }
+    }
     if (state.phase === "feverWait") state.feverTeaseElapsed += dt;   // 中心真上の「？」の登場アニメ
     if (state.phase === "title") state.titleElapsed += dt;   // タイトル登場アニメ
-    // 大きさをなめらかに追従
-    var tp = targetProgress();
-    state.displayProgress += (tp - state.displayProgress) * Math.min(1, dt * 3.2);
-    if (Math.abs(tp - state.displayProgress) < 0.05) state.displayProgress = tp;
+    // 大きさ（総ステータス連動の倍率）をなめらかに追従
+    var targetScaleNow = targetManbouScale();
+    state.displayScale += (targetScaleNow - state.displayScale) * Math.min(1, dt * 3.2);
+    if (Math.abs(targetScaleNow - state.displayScale) < 0.0005) state.displayScale = targetScaleNow;
     // イベントの脅威の移動（種類ごとに登場・退場・襲撃の動きが違う）
     var hz = state.hazard;
     if (hz.active) {
@@ -3472,9 +3585,11 @@
       mb.x += (86 - mb.x) * Math.min(1, dt * 4);
       mb.y += (MANBOU_EVENT_Y - mb.y) * Math.min(1, dt * 4);
     } else if (mb.netted) {
-      // 網に包まれて引き上げられる（少し暴れて揺れる）
-      var netScale = 0.8 + (state.displayProgress / 100) * 0.62;
-      mb.y = Math.max(16 + 40 * netScale, mb.y - dt * 10.5);
+      // 網に包まれて引き上げられる（少し暴れて揺れる）。
+      // 総ステータス連動でとても大きくなっている時は、引き上げの
+      // 上限がイベント位置より下になって下へ跳ねないよう止める
+      var netScale = state.displayScale;
+      mb.y = Math.max(Math.min(16 + 40 * netScale, MANBOU_EVENT_Y), mb.y - dt * 10.5);
       mb.spin = Math.sin(t * 5.2) * 0.15;
     } else if (mb.dead) { mb.y = Math.min(152, mb.y + dt * 13); mb.spin = Math.min(0.9, mb.spin + dt * 0.8); }
     if (state.phase === "title") drawTitleScene(t, dt);
@@ -3522,31 +3637,90 @@
     return RAINBOW_RESPIN_VALUES[drawFromWeights(RAINBOW_RESPIN_WEIGHTS)];
   }
   function reelClass(v) { return v === 0 ? "plus0" : (v >= 2 ? "plus" + v : ""); }
-  /* 魚の目の絵（魚群モードの金色の魚と同じ配色）。
-     上に「+5」の文字・下に少し大きめの魚を縦に並べて、
+  /* 魚の目の絵（ドット絵）。魚群（モード魚群／フィーバー魚群）で
+     泳いでいる魚（drawSmallFish）と同じ形・同じ向きにする。
+     細長い楕円の体に小さい背びれと三角の尾びれが付き、魚群と
+     同じく左向き（頭が左・尾が右）で、背は上。
+     魚群の魚の形を2倍のドットで描き直し、リールの薄い背景でも
+     お腹側の輪郭が消えないよう輪郭を付けたもの。
+     42×28ドットのマップで、同じ色が横に続く分を1つの四角に
+     まとめてSVGにする。マップの文字は K=輪郭、W=目の光、B=体、
+     D=尾・背びれ、L=お腹、E=目、.=何もない所。
+     マップの縦横比（3:2）と魚の占める割合は従来の絵と同じに
+     してあるので、表示の大きさ・位置は変わらない。
+     通常の魚は金色、虹色魚は同じ形で尾から頭へ虹の帯
+     （赤・橙・黄・緑・水・紫）をドットごとに切り替えて塗る。
+     どちらも上に「+5」／「+10」の文字・下に魚を縦に並べて、
      止まった時の効果も分かるようにする */
-  var FISH_SVG = '<svg viewBox="0 0 24 16" aria-hidden="true">' +
-    '<polygon points="6.5,8 1.5,3 1.5,13" fill="#e8a93d" stroke="#173a4d" stroke-width="1.4" stroke-linejoin="round"/>' +
-    '<polygon points="10,4.6 13,1.6 16,4.2" fill="#e8a93d" stroke="#173a4d" stroke-width="1.2" stroke-linejoin="round"/>' +
-    '<path d="M5 8 Q10 2.6 16 3.6 Q22 4.6 23 8 Q22 11.4 16 12.4 Q10 13.4 5 8 Z" fill="#f4bc4e" stroke="#173a4d" stroke-width="1.4" stroke-linejoin="round"/>' +
-    '<ellipse cx="13.5" cy="10.2" rx="5.6" ry="2" fill="#ffe08a"/>' +
-    '<path d="M16.5 4.4 Q15 8 16.5 11.6" fill="none" stroke="#173a4d" stroke-width="1.1"/>' +
-    '<circle cx="19.4" cy="6.8" r="1.35" fill="#173a4d"/>' +
-    '<circle cx="19.9" cy="6.3" r=".45" fill="#ffffff"/>' +
-    "</svg>";
-  /* 虹色魚の目の絵（通常の魚と同じ形で、体・尾・背びれが虹色。
-     虹色グラデーションは画面側に1つ置いた #rainbowFishGrad を参照）。
-     上に「+10」・下に虹色の魚を縦に並べて、止まった時の効果も
-     分かるようにする */
-  var RAINBOW_FISH_SVG = '<svg viewBox="0 0 24 16" aria-hidden="true">' +
-    '<polygon points="6.5,8 1.5,3 1.5,13" fill="url(#rainbowFishGrad)" stroke="#173a4d" stroke-width="1.4" stroke-linejoin="round"/>' +
-    '<polygon points="10,4.6 13,1.6 16,4.2" fill="url(#rainbowFishGrad)" stroke="#173a4d" stroke-width="1.2" stroke-linejoin="round"/>' +
-    '<path d="M5 8 Q10 2.6 16 3.6 Q22 4.6 23 8 Q22 11.4 16 12.4 Q10 13.4 5 8 Z" fill="url(#rainbowFishGrad)" stroke="#173a4d" stroke-width="1.4" stroke-linejoin="round"/>' +
-    '<ellipse cx="13.5" cy="10.2" rx="5.6" ry="2" fill="rgba(255,255,255,.55)"/>' +
-    '<path d="M16.5 4.4 Q15 8 16.5 11.6" fill="none" stroke="#173a4d" stroke-width="1.1"/>' +
-    '<circle cx="19.4" cy="6.8" r="1.35" fill="#173a4d"/>' +
-    '<circle cx="19.9" cy="6.3" r=".45" fill="#ffffff"/>' +
-    "</svg>";
+  var FISH_PIXELS = [
+    "..........................................",
+    "..........................................",
+    "..........................................",
+    "..........................................",
+    "..............K...........................",
+    ".............KKK..........................",
+    "............KKDKK.........................",
+    "............KKDDKK..................KK....",
+    "...........KKDDDDKKKKKK............KKKK...",
+    "........KKKKKBBBBBBBBKKKKK........KKDKK...",
+    "......KKKBBBBBBBBBBBBBBBBKKK....KKKDDKK...",
+    ".....KKBBBBBBBBBBBBBBBBBBBBKK..KKKDDDKK...",
+    "....KKBEEEEBBBBBBBBBBBBBBBBBKKKKDDDDDKK...",
+    "...KKBBEWEEBBBBBBBBBBBBBBBBBBKKDDDDDDKK...",
+    "..KKLLLEEEELLLLLLLLLLLLLLLLLLLKDDDDDDKK...",
+    "..KKLLLEEEELLLLLLLLLLLLLLLLLLLKDDDDDDKK...",
+    "...KKLLLLLLLLLLLLLLLLLLLLLLLLKKDDDDDDKK...",
+    "....KKLLLLLLLLLLLLLLLLLLLLLLKKKKDDDDDKK...",
+    ".....KKLLLLLLLLLLLLLLLLLLLLKK..KKKDDDKK...",
+    "......KKKLLLLLLLLLLLLLLLLKKK....KKKDDKK...",
+    "........KKKKKLLLLLLLLKKKKK........KKDKK...",
+    "...........KKKKKKKKKKKK............KKKK...",
+    "....................................KK....",
+    "..........................................",
+    "..........................................",
+    "..........................................",
+    "..........................................",
+    ".........................................."
+  ];
+  function pixelFishSvg(colorOf) {
+    var rects = "";
+    FISH_PIXELS.forEach(function (row, y) {
+      var x = 0;
+      while (x < row.length) {
+        var ch = row.charAt(x);
+        if (ch === ".") { x++; continue; }
+        var color = colorOf(ch, x);
+        var x2 = x + 1;
+        while (x2 < row.length && row.charAt(x2) !== "." &&
+               colorOf(row.charAt(x2), x2) === color) x2++;
+        rects += '<rect x="' + x + '" y="' + y + '" width="' + (x2 - x) +
+                 '" height="1" fill="' + color + '"/>';
+        x = x2;
+      }
+    });
+    return '<svg viewBox="0 0 42 28" shape-rendering="crispEdges" aria-hidden="true">' +
+           rects + "</svg>";
+  }
+  /* ヒレ（D）は体の金色と同化しないよう濃い橙金色にする */
+  var GOLD_FISH_COLORS = {
+    K: "#173a4d", E: "#173a4d", W: "#ffffff",
+    B: "#f4bc4e", D: "#bf5f00", L: "#ffe08a"
+  };
+  var FISH_SVG = pixelFishSvg(function (ch) { return GOLD_FISH_COLORS[ch]; });
+  /* 虹色魚の帯の色（尾から頭へ6色）。体・尾と背びれ（各帯より
+     はっきり濃い色）・お腹（薄い色）で明るさを変える */
+  var RAINBOW_BODY = ["#ff5c5c", "#ff9f43", "#ffd166", "#57c785", "#4fc3e8", "#b18cff"];
+  var RAINBOW_DARK = ["#b91c1c", "#c2410c", "#a16207", "#15803d", "#0369a1", "#6d28d9"];
+  var RAINBOW_LIGHT = ["#ffb3b3", "#ffcf99", "#ffe9a8", "#a8e6c3", "#a8e2f5", "#d9c6ff"];
+  var RAINBOW_FISH_SVG = pixelFishSvg(function (ch, x) {
+    if (ch === "K" || ch === "E") return "#173a4d";
+    if (ch === "W") return "#ffffff";
+    /* 尾（右端 x=38）から頭（左）へ6つの帯に分ける */
+    var band = Math.max(0, Math.min(5, Math.floor((38 - x) / 6)));
+    if (ch === "B") return RAINBOW_BODY[band];
+    if (ch === "L") return RAINBOW_LIGHT[band];
+    return RAINBOW_DARK[band];  // D（尾・背びれ）
+  });
   /* リールの目を表示する。数字の目は「+n」、魚の目は上に「+5」・下に魚の絵、
      虹色魚の目は上に「+10」・下に虹色の魚の絵 */
   function setReelFace(el, v) {
@@ -3652,8 +3826,10 @@
   /* 前演出表示中のタップ（画面のどこでも可、音量ボタン除く）。
      出た前演出ごとの確率（50%／75%／90%）で突入判定を行い、
      成功したらフィーバーに突入してそのままフィーバーの抽選で回り
-     （特殊モード中なら見た目もそのまま残り、フィーバーが終わった
-     時に通常モードへ戻る）、失敗したらその時点で特殊モードを
+     （クラゲ系・チンアナゴ系は見た目もそのまま残ってフィーバー
+     魚群と重なり、魚群系はフィーバー魚群を優先して二重にせず、
+     どちらもフィーバーが終わった時に通常モードへ戻る）、
+     失敗したらその時点で特殊モードを
      終了して通常モードに戻し（弱い版・強い版どちらも生き物は
      パッと消えず、弱い版から通常モードに戻る時と同じように
      滑らかに去る）、「気のせいだった…」と表示して
@@ -3800,7 +3976,7 @@
      同じ afterSpin へ進む（成長度はそこで一度だけ加算され、
      バーが満タンなら回り直しの結果を含めてイベントへ進む） */
   function respinFish(fishIdx, results, growthGain, spinId) {
-    setMessage("<span class='hl'>魚が出た！</span> +" + FISH_VALUE + "<br>もう一回まわそう！");
+    setMessage("<span class='hl'>魚が出た！</span> +" + FISH_VALUE + "<br>魚ボーナス！もういっかい！");
     burst(state.manbou.x, state.manbou.y - 16, ["#ffd166", "#ffe08a", "#ffffff"], 14);
     var respinResults = fishIdx.map(function () { return drawFishRespinValue(); });
     var tickCount = 0;
@@ -3849,7 +4025,7 @@
      進む（成長度+1はそこで一度だけ加算され、本回転で+0が
      出ていた場合のフィーバー終了もそこで行う） */
   function respinRainbowFish(rainbowIdx, results, growthGain, spinId) {
-    setMessage("<span class='hl'>虹色魚が出た！</span> +" + RAINBOW_FISH_VALUE + "<br>もう一回まわそう！");
+    setMessage("<span class='hl'>虹色魚が出た！</span> +" + RAINBOW_FISH_VALUE + "<br>魚ボーナス！もういっかい！");
     burst(state.manbou.x, state.manbou.y - 16,
       ["#ff5c5c", "#ff9f43", "#ffd166", "#57c785", "#4fc3e8", "#b18cff"], 18);
     var respinResults = rainbowIdx.map(function () { return drawRainbowRespinValue(); });
@@ -3976,9 +4152,9 @@
     if (feverSpin && !feverEnded && state.fever) advanceFeverWeights();
     setPhase("idle");
     if (feverEnded) {
-      setMessage("フィーバー終了…<br>もう一回まわそう！");
+      setMessage("フィーバー終了…<br>どんどんまわそう！");
     } else if (state.fever) {
-      setMessage("<span class='fever-text'>フィーバー中！</span><br>もう一回まわそう！");
+      setMessage("<span class='fever-text'>フィーバー中！</span><br>どんどんまわそう！");
     } else {
       setMessage(WAIT_MSG);
     }
@@ -4216,7 +4392,7 @@
       } else {
         setPhase("resolving");
         setBgm("normal");   // イベント成功で「のんびり波」に戻る
-        advanceLap();   // バーを0に戻して二段階大きくなる
+        advanceLap();   // バーを0に戻して次の周へ（大きさは総ステータス連動のまま）
         setTimeout(function () {
           setTextMode("message");
           textWindowEl.classList.remove("danger");
