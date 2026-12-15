@@ -1,0 +1,4675 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="dark" />
+<link rel="icon" href="data:," />
+<title>マンボウ育成</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DotGothic16&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font-family: "DotGothic16", "Hiragino Maru Gothic ProN", sans-serif;
+    background:
+      radial-gradient(ellipse 90% 55% at 50% -10%, #14607f 0%, rgba(20,96,127,0) 60%),
+      linear-gradient(180deg, #072f47 0%, #052239 55%, #031726 100%);
+    color: #fff6df;
+    min-height: 100dvh;
+    padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px));
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  /* フィーバー中：画面全体に虹色グラデーションを薄く重ねて点滅させる。
+     文字やマンボウが読みにくくならないよう不透明度は低めに保ち、
+     枠まわりの虹色アニメーションと合わせて全体が光って見える形にする。 */
+  body::before {
+    content: ""; position: fixed; inset: 0; z-index: 50;
+    pointer-events: none; opacity: 0;
+    background: linear-gradient(115deg,
+      #ff5c5c, #ff9f43, #ffd166, #57c785, #4fc3e8, #7d6ff2, #ff5c8a, #ff5c5c);
+    background-size: 180% 180%;
+  }
+  body.fever {
+    background:
+      radial-gradient(ellipse 90% 55% at 50% -10%, rgba(255,255,255,.14) 0%, rgba(255,255,255,0) 60%),
+      linear-gradient(160deg, #4d1030, #5c2d0d, #4d470d, #0d4028, #0a3552, #271757, #4d1030);
+    background-size: 100% 100%, 180% 180%;
+    animation: rainbowBg 2.4s linear infinite;
+  }
+  body.fever::before {
+    animation: rainbowShift 1.8s linear infinite, rainbowBlink .8s steps(2) infinite alternate;
+  }
+  @keyframes rainbowBg {
+    from { background-position: 0 0, 0% 50%; }
+    to { background-position: 0 0, 100% 50%; }
+  }
+  @keyframes rainbowShift {
+    from { background-position: 0% 50%; }
+    to { background-position: 100% 50%; }
+  }
+  @keyframes rainbowBlink { from { opacity: .10; } to { opacity: .24; } }
+  /* 枠まわりを虹色に巡回させる点滅（テキスト・シーン・ルーレット共通） */
+  @keyframes rainbowBorder {
+    0% { border-color: #ff5c5c; }
+    16% { border-color: #ff9f43; }
+    33% { border-color: #ffd166; }
+    50% { border-color: #57c785; }
+    66% { border-color: #4fc3e8; }
+    83% { border-color: #b18cff; }
+    100% { border-color: #ff5c8a; }
+  }
+  .wrap {
+    max-width: 470px;
+    margin: 0 auto;
+    padding: 10px 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    min-height: 100dvh;
+  }
+
+  /* ---------- 成長度バー（テキストウインドウ上部に内蔵） ---------- */
+  .bar {
+    position: relative; height: 14px;
+    background: #03202f; border: 2px solid #1d5a76;
+    margin-bottom: 8px;
+  }
+  .bar-fill {
+    height: 100%; width: 0%;
+    background: repeating-linear-gradient(90deg, #ffd166 0 8px, #f4b942 8px 16px);
+    transition: width .8s steps(10);
+  }
+
+  /* ---------- Scene ---------- */
+  .scene-box {
+    position: relative;
+    border: 3px solid #1d5a76;
+    box-shadow: 0 4px 0 rgba(0,0,0,.35);
+    background: #0a4a66;
+    line-height: 0;
+  }
+  canvas#scene { width: 100%; height: auto; display: block; image-rendering: pixelated; }
+  /* ルーレット待ち・イベントのダイス待ち・フィーバー前演出と
+     「ピンチの予感…」の待機中はマンボウ表示エリアのタップでも
+     進められる（JSの refreshTappable） */
+  .scene-box.tappable { cursor: pointer; }
+  /* シーン上部の表示ライン：段階表示（左）・オプションボタン（右）を
+     同じ高さに並べる。フィーバー表示はこのラインの中央に
+     絶対配置で重ねる（下の .fever-chip 参照） */
+  .scene-top {
+    position: absolute; top: 8px; left: 8px; right: 8px; z-index: 3;
+    display: flex; align-items: flex-start; justify-content: space-between;
+    gap: 6px; pointer-events: none;
+  }
+  .stage-chip {
+    background: rgba(4, 34, 52, .78); border: 2px solid #1d5a76;
+    color: #ffb59a; font-size: 14px; line-height: 1.2; padding: 3px 9px 4px;
+    white-space: nowrap;
+  }
+  /* オプションボタン（歯車）。押すとオプションメニューが開き、
+     BGMと効果音の音量をスライダーで調整できる */
+  .option-btn {
+    pointer-events: auto;
+    font-family: inherit; cursor: pointer;
+    background: rgba(4, 34, 52, .78); color: #a8dcf0;
+    border: 2px solid #1d5a76;
+    line-height: 0; padding: 5px 9px;
+    min-width: 46px; min-height: 38px;
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .option-btn:active { transform: translateY(1px); }
+  .option-btn:focus-visible { outline: 3px solid #ffd166; outline-offset: 2px; }
+  .option-btn svg { width: 23px; height: 23px; display: block; }
+  /* タイトル画面右上のオプションボタン。タイトル表示中だけ出し、
+     「TAP TO START」の被せ（z-index 3）より手前に置くので
+     被せている間も押せる。タイトル画面の外側に置くことで、
+     押してもタイトルタップ（BGM開始／ゲーム開始）にはならない */
+  .title-option-btn {
+    position: absolute; top: 8px; right: 8px; z-index: 6;
+  }
+  .title-option-btn[hidden] { display: none; }
+  /* フィーバー中だけ出る表示。囲み（枠・背景）は無くし、大きな
+     虹色の太字だけをシーン上部中央に出す。段階表示（あかちゃん等）と
+     同じ高さのラインに合わせ、文字が段階表示やオプションボタンに
+     被ってもよい（scene-top に対して絶対配置で中央に置く）。
+     今の文字サイズ（clamp(24px, 7.2vw, 32px)）を最小として、
+     そこから大きくなったり小さくなったりする（feverPulse。
+     拡大縮小の速さは当初の半分＝周期1.8秒）。
+     拡大した時にマンボウ表示枠からはみ出してもよいので、
+     はみ出しを切り取らない（scene-box / scene-top とも
+     overflow は付けない）。
+     フォント（DotGothic16）に太字の種類が無いので、上下左右へ
+     1.5pxずつずらした影を重ねて縁取りのようにし、文字を
+     今より太く見せる。影は feverBlink のアニメーションでも
+     filter を上書きするので、そちらにも同じ影の重ねを書く。 */
+  .fever-chip {
+    display: none;
+    position: absolute; left: 50%; top: -4px;
+    transform: translateX(-50%) scale(1);
+    transform-origin: 50% 0;
+    z-index: 4; pointer-events: none;
+    font-size: clamp(24px, 7.2vw, 32px); line-height: 1.15;
+    font-weight: 900;
+    letter-spacing: .02em;
+    white-space: nowrap;
+    background: linear-gradient(90deg, #ff8a8a, #ffb35c, #ffe08a, #8fe3a8, #7dd8f2, #c9a8ff, #ff8ab5);
+    background-size: 160% 100%;
+    -webkit-background-clip: text; background-clip: text;
+    color: transparent;
+    /* 上下左右の影の重ねで縁取りにして太く見せる（上のコメント参照）。
+       最後の影は従来の下方向の影 */
+    filter:
+      drop-shadow(1.5px 0 0 rgba(3, 24, 38, .92))
+      drop-shadow(-1.5px 0 0 rgba(3, 24, 38, .92))
+      drop-shadow(0 1.5px 0 rgba(3, 24, 38, .92))
+      drop-shadow(0 -1.5px 0 rgba(3, 24, 38, .92))
+      drop-shadow(0 3px 0 rgba(3, 24, 38, .65));
+    animation: rainbowShift 1.2s linear infinite, feverBlink .45s steps(2) infinite alternate,
+      feverPulse 1.8s ease-in-out infinite;
+  }
+  .fever-chip.show { display: block; }
+  @keyframes feverBlink {
+    from { filter: brightness(1)
+      drop-shadow(1.5px 0 0 rgba(3, 24, 38, .92))
+      drop-shadow(-1.5px 0 0 rgba(3, 24, 38, .92))
+      drop-shadow(0 1.5px 0 rgba(3, 24, 38, .92))
+      drop-shadow(0 -1.5px 0 rgba(3, 24, 38, .92))
+      drop-shadow(0 3px 0 rgba(3, 24, 38, .65)); }
+    to { filter: brightness(1.22)
+      drop-shadow(1.5px 0 0 rgba(3, 24, 38, .92))
+      drop-shadow(-1.5px 0 0 rgba(3, 24, 38, .92))
+      drop-shadow(0 1.5px 0 rgba(3, 24, 38, .92))
+      drop-shadow(0 -1.5px 0 rgba(3, 24, 38, .92))
+      drop-shadow(0 3px 0 rgba(3, 24, 38, .65)); }
+  }
+  /* 今のサイズ（scale 1）を最小に、1.55倍まで大きくなって戻る。
+     中央寄せの translateX(-50%) はアニメーション中も維持する。
+     transform-origin は上端中央なので、上部中央の位置は
+     そのままに下と左右へ広がる（枠からはみ出しても切り取らない）。 */
+  @keyframes feverPulse {
+    0%, 100% { transform: translateX(-50%) scale(1); }
+    50% { transform: translateX(-50%) scale(1.55); }
+  }
+  .scene-box.fever { animation: rainbowBorder 1.2s linear infinite; animation-delay: -.4s; }
+  @media (prefers-reduced-motion: reduce) {
+    .fever-chip, .scene-box.fever, body.fever, body.fever::before,
+    .text-window.fever, .slots.fever .slot,
+    .text-window.fever .bar, .text-window.fever .bar-fill,
+    .tw-message .fever-text, .tw-message .oya-rainbow { animation: none; }
+    body.fever::before { opacity: .14; }
+  }
+  /* ---------- タイトル画面（ゲーム画面全体に被せるオーバーレイ） ---------- */
+  .game-screen { position: relative; display: flex; flex-direction: column; gap: 9px; }
+  .title-overlay {
+    position: absolute; inset: 0; z-index: 5;
+    border: 3px solid #1d5a76;
+    box-shadow: 0 4px 0 rgba(0,0,0,.35);
+    background: #0a4a66;
+    overflow: hidden;
+    cursor: pointer;
+  }
+  .title-overlay[hidden] { display: none; }
+  .title-overlay:focus-visible { outline: 3px solid #ffd166; outline-offset: 2px; }
+  canvas#titleScene {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    display: block; image-rendering: pixelated;
+  }
+  /* タイトルロゴ（大きなマンボウの上に重なる） */
+  .title-logo {
+    position: absolute; top: 4.5%; left: 0; right: 0; z-index: 2;
+    text-align: center; line-height: 1.02; letter-spacing: .03em;
+    transform: rotate(-2deg);
+    pointer-events: none;
+  }
+  .title-logo span { display: block; white-space: nowrap; }
+  .title-logo .line1 {
+    font-size: clamp(34px, 10.8vw, 52px);
+    color: #fff6df;
+    text-shadow:
+      3px 0 0 #173a4d, -3px 0 0 #173a4d, 0 3px 0 #173a4d, 0 -3px 0 #173a4d,
+      2px 2px 0 #173a4d, -2px 2px 0 #173a4d, 2px -2px 0 #173a4d, -2px -2px 0 #173a4d,
+      0 6px 0 rgba(4, 24, 40, .45);
+  }
+  .title-logo .line2 {
+    font-size: clamp(46px, 14.5vw, 68px);
+    color: #ffd166;
+    text-shadow:
+      3px 0 0 #173a4d, -3px 0 0 #173a4d, 0 3px 0 #173a4d, 0 -3px 0 #173a4d,
+      2px 2px 0 #173a4d, -2px 2px 0 #173a4d, 2px -2px 0 #173a4d, -2px -2px 0 #173a4d,
+      0 7px 0 rgba(4, 24, 40, .45);
+  }
+  /* タップで開始の促し（記録の上） */
+  .title-start {
+    position: absolute; left: 0; right: 0; bottom: 72px; z-index: 2;
+    text-align: center; font-size: 16px; letter-spacing: .06em;
+    color: #fff6df; text-shadow: 0 2px 0 rgba(4, 24, 40, .65);
+    pointer-events: none;
+    animation: promptBlink .55s steps(2) infinite alternate;
+  }
+  /* 最初に開いた時だけタイトル画面全体に被せる「TAP TO START」。
+     ブラウザの制限で開いた直後は音を出せないので、まずこれを
+     タップしてもらってタイトルBGMを鳴らし始め、タイトル画面の
+     ままにする。もう一度タップするとゲーム開始。
+     「もういっかい」で戻ったタイトルには被せない（JS側で制御）。
+     被せている間は下の「タップしてスタート！」を隠し、促しが
+     二重にならないようにする */
+  .tap-to-start {
+    position: absolute; inset: 0; z-index: 3;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(2, 18, 29, .52);
+    pointer-events: none;
+    transition: opacity .25s ease-out;
+  }
+  .tap-to-start[hidden] { display: none; }
+  .tap-to-start.dismissed { opacity: 0; }
+  .tap-to-start span {
+    font-size: clamp(30px, 9vw, 42px);
+    letter-spacing: .08em; white-space: nowrap;
+    color: #fff6df;
+    text-shadow:
+      3px 0 0 #173a4d, -3px 0 0 #173a4d, 0 3px 0 #173a4d, 0 -3px 0 #173a4d,
+      2px 2px 0 #173a4d, -2px 2px 0 #173a4d, 2px -2px 0 #173a4d, -2px -2px 0 #173a4d,
+      0 6px 0 rgba(4, 24, 40, .45);
+    animation: promptBlink .55s steps(2) infinite alternate;
+  }
+  .title-overlay.gated .title-start { visibility: hidden; }
+  /* 画面下部の記録（小さく表示） */
+  .title-records {
+    position: absolute; left: 10px; right: 10px; bottom: 10px; z-index: 2;
+    display: grid; grid-template-columns: .8fr 1fr 1.35fr;
+    background: rgba(4, 34, 52, .84);
+    border: 2px solid #1d5a76;
+    padding: 6px 2px 7px;
+    pointer-events: none;
+  }
+  .title-record { text-align: center; padding: 0 2px; }
+  .title-record + .title-record { border-left: 2px solid rgba(43, 126, 163, .55); }
+  .title-record .r-label {
+    display: block; font-size: clamp(10px, 2.7vw, 12px); line-height: 1.3;
+    color: #a8dcf0; white-space: nowrap;
+  }
+  .title-record .r-value {
+    display: block; font-size: clamp(16px, 4.6vw, 20px); line-height: 1.25;
+    color: #fff6df; white-space: nowrap;
+  }
+  /* 登場アニメーション（タイトルに戻るたび最初から） */
+  .title-overlay.play .title-logo { animation: titlePop .55s cubic-bezier(.2, 1.6, .4, 1) .18s both; }
+  .title-overlay.play .title-records { animation: titleFadeUp .5s ease-out .6s both; }
+  @keyframes titlePop {
+    from { opacity: 0; transform: rotate(-2deg) scale(.55); }
+    to { opacity: 1; transform: rotate(-2deg) scale(1); }
+  }
+  @keyframes titleFadeUp {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .title-overlay.play .title-logo,
+    .title-overlay.play .title-records,
+    .title-start,
+    .tap-to-start span { animation: none; }
+    .tap-to-start { transition: none; }
+  }
+
+  /* ---------- テキストウインドウ（メッセージ／ダイス／クリア統合・固定高さ） ---------- */
+  .text-window {
+    background: rgba(4, 34, 52, .88);
+    border: 3px solid #1d5a76;
+    box-shadow: 0 3px 0 rgba(0,0,0,.35);
+    padding: 8px 10px 7px;
+    position: relative;
+    overflow: hidden;
+  }
+  .text-window.danger { border-color: #c62f3b; background: rgba(46, 8, 16, .9); }
+  /* フィーバー中：テキストウインドウと成長度バーが虹色に点滅する */
+  .text-window.fever {
+    box-shadow: 0 0 0 2px rgba(255,255,255,.35), 0 3px 0 rgba(0,0,0,.35);
+    animation: rainbowBorder 1.2s linear infinite; animation-delay: -.8s;
+  }
+  .text-window.fever .bar { animation: rainbowBorder 1.2s linear infinite; animation-delay: -.2s; }
+  .text-window.fever .bar-fill {
+    background: linear-gradient(90deg, #ff5c5c, #ff9f43, #ffd166, #57c785, #4fc3e8, #b18cff, #ff5c8a, #ff5c5c);
+    background-size: 180% 100%;
+    animation: rainbowShift 1.2s linear infinite;
+  }
+  .tw-message .fever-text {
+    font-size: 19px;
+    background: linear-gradient(90deg, #ff8a8a, #ffb35c, #ffe08a, #8fe3a8, #7dd8f2, #c9a8ff, #ff8ab5);
+    background-size: 160% 100%;
+    -webkit-background-clip: text; background-clip: text;
+    color: transparent;
+    animation: rainbowShift 1.2s linear infinite;
+  }
+  /* フィーバー中だけ、テキストウインドウ最下部に小さく出す継続条件。
+     絶対配置なのでウインドウの固定高さやレイアウトは変わらない。 */
+  .fever-note {
+    display: none;
+    position: absolute; left: 0; right: 0; bottom: 3px;
+    text-align: center; pointer-events: none;
+    font-size: 11px; line-height: 1.3; letter-spacing: .04em;
+    color: #ffe9a8; text-shadow: 0 1px 0 rgba(0,0,0,.6);
+  }
+  .text-window.fever .fever-note { display: block; }
+  .text-window.tappable { cursor: pointer; }
+  /* フィーバー前演出・「ピンチの予感…」の待機中は
+     画面のどこをタップしても進む */
+  body.fever-wait, body.event-wait { cursor: pointer; }
+  .tw-body { height: 114px; position: relative; }
+  .tw-message {
+    height: 100%;
+    display: flex; align-items: center; justify-content: center;
+    text-align: center; font-size: 15px; line-height: 1.45;
+  }
+  .tw-message .hl { color: #ffd166; }
+  .tw-message .danger { color: #ff8f8f; }
+  .tw-message .good { color: #8fe3a8; }
+  .tw-message .event-title { display: block; font-size: clamp(15px, 4.8vw, 20px); color: #ff8f8f; white-space: nowrap; line-height: 1.35; }
+  .tw-message .event-sub { display: block; font-size: clamp(12.5px, 4.3vw, 15px); white-space: nowrap; line-height: 1.45; }
+  .tw-message .tap-prompt {
+    display: inline-block; margin-top: 4px;
+    font-family: inherit; cursor: pointer;
+    color: #ffd166; font-size: 14px; line-height: 1.3;
+    background: rgba(255, 209, 102, .12);
+    border: 2px solid #ffd166;
+    padding: 3px 12px 4px; min-height: 30px;
+    animation: promptBlink .55s steps(2) infinite alternate;
+  }
+  .tw-message .tap-prompt:active { transform: translateY(1px); }
+  /* フィーバー前演出の表示（3段階）と、判定に外れた時の表示。
+     「おや…？」は通常の金色、「おやおや…？」は赤字、
+     「おやおやおや…？」は虹色グラデーション文字で表示する */
+  .tw-message .oya-text { font-size: 24px; color: #ffd166; }
+  .tw-message .oya-red { color: #ff5252; }
+  .tw-message .oya-rainbow {
+    background: linear-gradient(90deg, #ff8a8a, #ffb35c, #ffe08a, #8fe3a8, #7dd8f2, #c9a8ff, #ff8ab5);
+    background-size: 160% 100%;
+    -webkit-background-clip: text; background-clip: text;
+    color: transparent;
+    animation: rainbowShift 1.2s linear infinite;
+  }
+  .tw-message .miss-text { font-size: 19px; color: #a8dcf0; }
+  /* バー満タン時の「ピンチの予感…」（タップするまで待機） */
+  .tw-message .pinch-text { font-size: 24px; color: #ff8f8f; }
+  @keyframes promptBlink { from { opacity: 1; } to { opacity: .35; } }
+  .tw-dice {
+    height: 100%; width: 100%;
+    display: none; flex-direction: column;
+    align-items: center; justify-content: center; text-align: center;
+  }
+  .text-window.mode-dice .tw-message { display: none; }
+  .text-window.mode-dice .tw-dice { display: flex; }
+
+  /* ---------- Slots ---------- */
+  .slots { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+  .slots.tappable { cursor: pointer; }
+  .slots.tappable .slot { animation: slotInvite .6s steps(2) infinite alternate; }
+  @keyframes slotInvite {
+    from { box-shadow: 0 3px 0 rgba(0,0,0,.35); }
+    to { box-shadow: 0 0 0 2px rgba(255,243,214,.85), 0 3px 0 rgba(0,0,0,.35); }
+  }
+  .slots:focus-visible { outline: 3px solid #ffd166; outline-offset: 2px; }
+  .slot {
+    background: rgba(4, 34, 52, .82);
+    border: 3px solid var(--c);
+    box-shadow: 0 3px 0 rgba(0,0,0,.35);
+    padding: 5px 2px 6px;
+    text-align: center;
+    min-width: 0;
+    position: relative;
+    transition: box-shadow .2s;
+  }
+  .slot .s-name { font-size: clamp(10.5px, 3.2vw, 13.5px); white-space: nowrap; color: var(--c); letter-spacing: .02em; line-height: 1.25; }
+  .reel {
+    margin: 4px 4px 3px; height: 46px;
+    background: #fff6df; color: #173a4d;
+    border: 2px solid #173a4d;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 26px; overflow: hidden; position: relative;
+  }
+  .reel.spinning span { animation: reelBlur .09s steps(2) infinite; }
+  @keyframes reelBlur { 0% { transform: translateY(-4px); opacity: .55; } 100% { transform: translateY(4px); opacity: 1; } }
+  .reel.stopped span { animation: reelPop .28s steps(3); }
+  @keyframes reelPop { 0% { transform: scale(1.55); } 100% { transform: scale(1); } }
+  .reel .plus2 { color: #d3542e; }
+  .reel .plus3 { color: #c22f6d; }
+  .reel .plus4 { color: #7d3cbe; }
+  /* 通常ルーレットだけの魚の目（従来の+4の代わり、5%）。
+     上に「+5」・下に少し大きめの金色の魚を縦に並べて表示し、
+     止まったらそのステータスが+5され、5つ全部止まった後に
+     そのリールだけもう一回回る。
+     リールの背景も金色がからせて、数字の目と一目で区別する */
+  .reel.fish { background: #ffe9a8; }
+  .reel .fish-face { display: inline-flex; flex-direction: column; align-items: center; line-height: 1; }
+  .reel .fish-face svg { width: 1.32em; height: .88em; display: block; margin-top: -1px; }
+  .reel .fish-face b { font-size: .62em; font-weight: normal; color: #e01e37; letter-spacing: -.02em; }
+  /* フィーバーでだけ出る虹色魚の目（従来の+7の代わり）。
+     表示は通常の魚と同じ形で、上に「+10」・下に虹色の魚を
+     縦に並べる。リールの背景も薄い虹色にして、通常の魚や
+     数字の目と一目で区別する。「+10」の文字も虹色にする */
+  .reel.rainbow-fish {
+    background: linear-gradient(115deg, #ffd7d7, #ffe7bd, #fff6b8, #d3f2dc, #cdeffb, #e2d9ff, #ffd7e8);
+  }
+  .reel .rainbow-face b {
+    font-size: .68em;
+    background: linear-gradient(90deg, #e01e37, #ff8a00, #d9a400, #1f9d55, #1e88c7, #7d3cbe);
+    -webkit-background-clip: text; background-clip: text;
+    color: transparent;
+  }
+  /* フィーバーでだけ出る+5・+6はさらに目立つ色にし、
+     数字が大きいほど文字も大きくする（リールの枠から少し
+     はみ出してもよい）。大きさはリールの文字サイズに対する
+     倍率なので、画面が低い時の縮小にも追従する。
+     太字にはせず、縁取りの影も付けない。
+     色（+5赤／+6グラデーション）は従来のまま。 */
+  .reel .plus5, .reel .plus6 {
+    position: relative; z-index: 2;
+    line-height: 1; letter-spacing: -.02em;
+  }
+  .reel .plus5 {
+    font-size: 1.3em; color: #e01e37;
+    text-shadow: 2px 2px 0 rgba(255,209,102,.8);
+  }
+  .reel .plus6 {
+    font-size: 1.55em;
+    background: linear-gradient(180deg, #ff8a00, #e01e37 55%, #7d3cbe);
+    -webkit-background-clip: text; background-clip: text;
+    color: transparent;
+  }
+  /* 大きな目が出ているリールは、はみ出しを切り取らない。
+     ルーレット自体も手前に出して、はみ出した文字が隣の
+     ルーレットの背景に隠れないようにする */
+  .reel:has(> .plus5), .reel:has(> .plus6) { overflow: visible; }
+  .slot:has(> .reel > .plus5), .slot:has(> .reel > .plus6) { z-index: 2; }
+  /* 止まった瞬間の拡大（reelPop）は、大きな目では倍率を抑えて
+     隣のルーレットへ大きく被らないようにする */
+  .reel.stopped .plus5, .reel.stopped .plus6,
+  .reel.stopped .fish-face {
+    animation: reelPopBig .28s steps(3);
+  }
+  @keyframes reelPopBig { 0% { transform: scale(1.18); } 100% { transform: scale(1); } }
+  /* フィーバー中はルーレットの枠が虹色に点滅し、リールは金色がかる
+     （数字が読みにくくならないようリール自体は明るいまま） */
+  .slots.fever .slot { animation: rainbowBorder 1.2s linear infinite; }
+  /* ルーレットごとに位相をずらして、5つ並んだ枠全体で虹色に見せる */
+  .slots.fever .slot:nth-child(2) { animation-delay: -.24s; }
+  .slots.fever .slot:nth-child(3) { animation-delay: -.48s; }
+  .slots.fever .slot:nth-child(4) { animation-delay: -.72s; }
+  .slots.fever .slot:nth-child(5) { animation-delay: -.96s; }
+  .slots.fever .reel { background: #fff0bd; }
+  .reel .plus0 { color: #8aa3ad; }
+  /* 止まった目が+0のリールは背景をグレーにして、増えなかったことが
+     一目で分かるようにする（通常・フィーバー共通、回転中は付けない） */
+  .reel.zero, .slots.fever .reel.zero { background: #c8ced2; }
+  .reel.zero .plus0 { color: #5b666e; }
+  .slot .s-val { font-size: 12px; color: #a8dcf0; line-height: 1.2; }
+  .slot .s-val b { font-size: 19px; color: #fff6df; font-weight: normal; display: inline-block; }
+  .slot .s-val b.bump { animation: reelPop .3s steps(3); color: #ffd166; }
+  /* イベントで使うルーレットの強調（文言なし、枠と動きだけ） */
+  .slot.highlight { box-shadow: 0 0 0 3px #fff3d6, 0 3px 0 rgba(0,0,0,.35); animation: slotPulse .45s steps(2) infinite alternate; }
+  @keyframes slotPulse { from { transform: translateY(0); } to { transform: translateY(-3px); } }
+
+  /* ---------- ダイス・判定（テキストウインドウ内） ---------- */
+  .dice-row { display: flex; justify-content: center; gap: 10px; margin-bottom: 3px; }
+  .die {
+    width: 34px; height: 34px; background: #fff6df;
+    border: 2px solid #173a4d; border-radius: 7px;
+    display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr);
+    padding: 5px; box-shadow: 0 3px 0 rgba(0,0,0,.4);
+  }
+  .die i { display: block; border-radius: 50%; align-self: center; justify-self: center; width: 7px; height: 7px; }
+  .die i.on { background: #173a4d; }
+  .die i.on.red { background: #c62f3b; }
+  .die.rolling { animation: dieShake .12s steps(2) infinite; }
+  @keyframes dieShake { 0% { transform: rotate(-7deg) translateY(-2px); } 100% { transform: rotate(7deg) translateY(2px); } }
+  .die.landed { animation: dieLand .25s steps(3); }
+  @keyframes dieLand { 0% { transform: scale(1.3); } 100% { transform: scale(1); } }
+  .formula { font-size: clamp(10.5px, 3.4vw, 15px); line-height: 1.3; min-height: 20px; white-space: nowrap; }
+  /* 3ステータスのイベント（赤潮・漁網）は計算式が長くなるので少し小さくする */
+  .formula.compact { font-size: clamp(9.5px, 3vw, 13.5px); }
+  .formula .hl { color: #ffd166; }
+  /* 計算結果（＝の右）だけ大きく目立たせる。式の部分は従来の大きさ。
+     ダイス回転中の「？」も同じ大きさにして、結果が出た時に
+     レイアウトが跳ねないようにする。行の高さは抑えて
+     テキストウインドウの固定高さ内に収める */
+  .formula .result { font-size: 1.65em; line-height: .9; vertical-align: -.06em; }
+  /* 目盛りの数値ぶん下に余白を確保する（テキストウィンドウ固定高さ内に収める） */
+  .zone-bar { height: 14px; background: #2a0a10; border: 2px solid #7d2430; margin: 3px 2px 15px; position: relative; width: calc(100% - 4px); }
+  .zone-tick {
+    position: absolute; top: -2px; bottom: -3px; width: 2px; margin-left: -1px;
+    background: rgba(255, 246, 223, .9); z-index: 1; pointer-events: none;
+  }
+  .zone-tick-label {
+    position: absolute; top: calc(100% + 1px); left: 50%; transform: translateX(-50%);
+    font-size: 10px; line-height: 1; color: #a8dcf0; white-space: nowrap;
+  }
+  .zone-tick.at-end .zone-tick-label { left: auto; right: -1px; transform: none; }
+  /* 成功エリアは幅0から最終の成功の幅まで段階的に伸びていく。
+     伸びる速さは成功の幅の数値ではなくバーの長さに対して一定
+     （バー全体分を約1秒）で、実際の遷移時間は judgeEvent が
+     成功エリアの割合に応じてインラインで設定する。
+     伸び終わってからカーソルが動き出す。 */
+  .zone-fill { height: 100%; width: 0%; background: repeating-linear-gradient(90deg, #57c785 0 8px, #3da866 8px 16px); transition: width 1s steps(36); }
+  .judge-cursor {
+    position: absolute; top: -5px; bottom: -5px; left: 0%; width: 5px;
+    background: #ffffff; border: 1px solid #173a4d;
+    box-shadow: 0 0 0 1px rgba(255,255,255,.35);
+    transform: translateX(-50%);
+    opacity: 0; pointer-events: none; z-index: 2;
+  }
+  .judge-cursor.show { opacity: 1; }
+  .judge-line { font-size: clamp(13px, 4vw, 16px); min-height: 20px; line-height: 1.2; }
+  .judge-line .jnum { color: #ff9a9a; font-size: 18px; }
+  .judge-line .ok { color: #8fe3a8; font-size: 19px; }
+  .judge-line .ng { color: #ff8f8f; font-size: 19px; }
+
+
+  /* ---------- Result overlay ---------- */
+  .overlay {
+    position: fixed; inset: 0; z-index: 10;
+    background: rgba(2, 18, 29, .72);
+    display: none; align-items: center; justify-content: center;
+    /* 横は4pxだけ空ける。最終ステータスの列をルーレット列と
+       同じ横幅・同じ位置に揃えるため（下の result-card 参照） */
+    padding: 18px 4px;
+  }
+  .overlay.show { display: flex; }
+  /* 背景タップでパネルと暗い被せを消して背後のマンボウを見る状態。
+     オーバーレイ自体は透明のまま画面を覆い続けるので、消している間も
+     ルーレット等のゲーム操作は受け付けず、もう一度タップすると戻る。 */
+  .overlay.peek { background: transparent; }
+  .overlay.peek .result-card { display: none; }
+  /* パネルはルーレット列に合わせて広げる。
+     ルーレット列は wrap（最大470px・横padding12px）の内側で
+     幅が最大446px、スマホでは画面幅-24pxで左端は12px。
+     最終ステータス列はパネル外側から枠4px＋横padding14px
+     −負マージン10px＝8pxの位置に置くので、パネル最大幅を
+     446+8×2＝462pxにすると、デスクトップでもスマホ
+     （パネル幅＝画面幅-8px、列の左端は4+8＝12px）でも
+     列の幅と左端がルーレット列とぴったり揃い、ステータス
+     1つ分の幅がルーレット1つ分とまったく同じになる */
+  .result-card {
+    width: 100%; max-width: 462px;
+    background: #07304a;
+    border: 4px solid #ffd166;
+    box-shadow: 0 8px 0 rgba(0,0,0,.45);
+    padding: 20px 14px 18px; text-align: center;
+    animation: cardIn .3s steps(4);
+  }
+  .result-card.over { border-color: #c62f3b; }
+  @keyframes cardIn { from { transform: translateY(26px) scale(.94); opacity: 0; } to { transform: none; opacity: 1; } }
+  .result-title { font-size: 27px; line-height: 1.35; margin: 0 0 6px; }
+  .result-sub { font-size: 15px; color: #a8dcf0; margin: 0 0 8px; line-height: 1.5; }
+  /* 生きのこった年齢（ゲームオーバー・クリア共通、最終ステータスの上） */
+  .result-years { font-size: 19px; line-height: 1.3; color: #fff6df; margin: 0 0 14px; }
+  .result-years b { font-size: 26px; font-weight: normal; color: #ffd166; }
+  /* 最終ステータスはルーレットと同じ大きさにする：列の幅・間隔
+     （gap6px）・枠3px・padding・影はルーレットと共通で、名前は
+     ルーレットの名前と同じ文字サイズ、数値はリールと同じ26px。
+     横の負マージンでパネルpaddingの分だけ列を広げ、
+     ルーレット列と幅を揃える（上の result-card のコメント参照） */
+  .result-stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin: 0 -10px 16px; }
+  .result-stats .rs {
+    border: 3px solid var(--c); padding: 5px 2px 6px;
+    background: rgba(4,34,52,.82); box-shadow: 0 3px 0 rgba(0,0,0,.35);
+    min-width: 0;
+  }
+  .result-stats .rs-name { font-size: clamp(10.5px, 3.2vw, 13.5px); white-space: nowrap; color: var(--c); letter-spacing: .02em; line-height: 1.25; }
+  .result-stats .rs-val { font-size: 26px; line-height: 1.2; margin-top: 2px; }
+  /* 総ステータス（ゲームオーバー・クリア共通、最終ステータスの下に表示） */
+  .result-total {
+    display: none;
+    font-size: 17px; line-height: 1.3; color: #a8dcf0;
+    margin: -6px 0 14px;
+  }
+  .result-total.show { display: block; }
+  .result-total b { font-size: 24px; font-weight: normal; color: #ffd166; }
+  /* 最高フィーバー継続（総ステータスの下。フィーバーに一度も
+     入らなかったプレイでは表示しないので、既定は非表示で
+     fillFeverMax が show を付ける。負マージンで総ステータスと
+     近づけ、下の余白は総ステータス単独の時と同じ14pxにする） */
+  .result-fever {
+    display: none;
+    font-size: 17px; line-height: 1.3; color: #a8dcf0;
+    margin: -8px 0 14px;
+  }
+  .result-fever.show { display: block; }
+  .result-fever b { font-size: 24px; font-weight: normal; color: #ffd166; }
+  .retry-btn {
+    font-family: inherit; cursor: pointer; width: 100%;
+    font-size: 19px; letter-spacing: .08em;
+    color: #173a4d; background: #ffd166;
+    border: 3px solid #173a4d; box-shadow: 0 4px 0 #b9822e;
+    padding: 8px 10px 9px; min-height: 44px;
+  }
+  .retry-btn:active { transform: translateY(3px); box-shadow: 0 2px 0 #b9822e; }
+  /* もっと生きのこる！（クリア時のみ、「もういっかい」の上に出る） */
+  .continue-btn {
+    display: none;
+    font-family: inherit; cursor: pointer; width: 100%;
+    font-size: 19px; letter-spacing: .08em;
+    color: #173a4d; background: #8fe3a8;
+    border: 3px solid #173a4d; box-shadow: 0 4px 0 #3da866;
+    padding: 8px 10px 9px; min-height: 44px;
+    margin-bottom: 10px;
+  }
+  .continue-btn.show { display: block; }
+  .continue-btn:active { transform: translateY(3px); box-shadow: 0 2px 0 #3da866; }
+
+  /* ---------- オプションメニュー ---------- */
+  /* 開いている間は画面全体を覆うので、ルーレット等のゲーム操作は
+     受け付けない。閉じるボタンか、パネルの外側タップで閉じる。
+     結果画面（z-index 10）より手前に出す */
+  .option-overlay {
+    position: fixed; inset: 0; z-index: 20;
+    background: rgba(2, 18, 29, .72);
+    display: none; align-items: center; justify-content: center;
+    padding: 18px 14px calc(18px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+  }
+  .option-overlay.show { display: flex; }
+  .option-card {
+    width: 100%; max-width: 340px;
+    background: #07304a;
+    border: 4px solid #1d5a76;
+    box-shadow: 0 8px 0 rgba(0,0,0,.45);
+    padding: 16px 18px 18px;
+    animation: cardIn .3s steps(4);
+  }
+  .option-title {
+    font-size: 22px; line-height: 1.3; text-align: center;
+    margin: 0 0 14px; color: #fff6df;
+  }
+  .option-row { margin-bottom: 16px; }
+  .option-row-head {
+    display: flex; align-items: baseline; justify-content: space-between;
+    margin-bottom: 6px;
+  }
+  .option-row-head label { font-size: 17px; line-height: 1.3; color: #a8dcf0; }
+  .option-value { font-size: 17px; line-height: 1.3; color: #ffd166; min-width: 52px; text-align: right; }
+  /* スライダー：左側（--fill まで）を金色に塗り、つまみは四角くして
+     ドット絵の画面に合わせる。--fill はJSが値に合わせて更新する */
+  .option-slider {
+    -webkit-appearance: none; appearance: none;
+    width: 100%; height: 32px; margin: 0;
+    background: transparent; cursor: pointer;
+    --fill: 80%;
+  }
+  .option-slider::-webkit-slider-runnable-track {
+    height: 12px;
+    background: linear-gradient(90deg, #ffd166 0 var(--fill), #03202f var(--fill) 100%);
+    border: 2px solid #1d5a76;
+  }
+  .option-slider::-webkit-slider-thumb {
+    -webkit-appearance: none; appearance: none;
+    width: 22px; height: 26px; margin-top: -9px;
+    background: #fff6df; border: 3px solid #173a4d;
+    box-shadow: 0 3px 0 rgba(0,0,0,.4);
+  }
+  .option-slider::-moz-range-track {
+    height: 12px; background: #03202f; border: 2px solid #1d5a76;
+  }
+  .option-slider::-moz-range-progress { height: 12px; background: #ffd166; }
+  .option-slider::-moz-range-thumb {
+    width: 16px; height: 20px; border-radius: 0;
+    background: #fff6df; border: 3px solid #173a4d;
+    box-shadow: 0 3px 0 rgba(0,0,0,.4);
+  }
+  .option-slider:focus-visible { outline: 3px solid #ffd166; outline-offset: 2px; }
+  .option-close-btn {
+    font-family: inherit; cursor: pointer; width: 100%;
+    font-size: 18px; letter-spacing: .08em;
+    color: #173a4d; background: #ffd166;
+    border: 3px solid #173a4d; box-shadow: 0 4px 0 #b9822e;
+    padding: 7px 10px 8px; min-height: 44px;
+    margin-top: 2px;
+  }
+  .option-close-btn:active { transform: translateY(3px); box-shadow: 0 2px 0 #b9822e; }
+  .option-close-btn:focus-visible { outline: 3px solid #fff6df; outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) {
+    .option-card { animation: none; }
+  }
+
+  @media (max-height: 700px) {
+    .reel { height: 38px; font-size: 22px; }
+    /* 最終ステータスの数値もリールと同じ大きさに追従させる */
+    .result-stats .rs-val { font-size: 22px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="game-screen">
+  <div class="text-window" id="textWindow">
+    <div class="bar">
+      <div class="bar-fill" id="barFill"></div>
+    </div>
+    <div class="tw-body">
+      <div class="tw-message" id="message"><span>ルーレットを <span class="hl">タップ</span>して まわそう！<br>バーが 満タンになると イベント発生！<br>ステータスを 育てて 乗り切ろう！</span></div>
+      <div class="tw-dice" id="dicePanel">
+        <div class="dice-row" id="diceRow"></div>
+        <div class="formula" id="formula"></div>
+        <div class="zone-bar" id="zoneBar"><div class="zone-fill" id="zoneFill"></div><div id="zoneTicks"></div><div class="judge-cursor" id="judgeCursor"></div></div>
+        <div class="judge-line" id="judgeLine"></div>
+      </div>
+    </div>
+    <div class="fever-note" id="feverNote">（+0が出るまで継続！）</div>
+  </div>
+
+  <div class="scene-box" id="sceneBox">
+    <canvas id="scene" width="240" height="198"></canvas>
+    <div class="scene-top">
+      <div class="stage-chip" id="stageLabel">0歳 あかちゃん</div>
+      <div class="fever-chip" id="feverChip">フィーバー！</div>
+      <button class="option-btn" id="optionBtn" aria-label="オプション" aria-haspopup="dialog" aria-expanded="false" aria-controls="optionOverlay"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="square" aria-hidden="true"><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.2 2.2M16.9 16.9l2.2 2.2M19.1 4.9l-2.2 2.2M7.1 16.9l-2.2 2.2"/><circle cx="12" cy="12" r="6.2" stroke-width="2.8"/><circle cx="12" cy="12" r="1.9" fill="currentColor" stroke="none"/></svg></button>
+    </div>
+  </div>
+
+  <div class="slots tappable" id="slots" role="button" tabindex="0" aria-label="ルーレットをまわす"></div>
+
+  <!-- タイトル画面（ゲーム画面全体に被せる。最初に開いた時と
+       「もういっかい」を押した時に表示し、タップでゲーム開始。
+       最初に開いた時だけ「TAP TO START」をさらに被せ、その
+       タップでタイトルBGMだけを鳴らし始める） -->
+  <div class="title-overlay" id="titleOverlay" role="button" tabindex="0" aria-label="タップしてゲームをはじめる">
+    <canvas id="titleScene" width="240" height="332" aria-hidden="true"></canvas>
+    <div class="title-logo">
+      <span class="line1">生きのこれ！</span>
+      <span class="line2">マンボウ！</span>
+    </div>
+    <div class="title-start">タップしてスタート！</div>
+    <div class="title-records">
+      <div class="title-record">
+        <span class="r-label">最高年齢</span>
+        <span class="r-value" id="recordYears">0歳</span>
+      </div>
+      <div class="title-record">
+        <span class="r-label">最高総ステータス</span>
+        <span class="r-value" id="recordTotal">0</span>
+      </div>
+      <div class="title-record">
+        <span class="r-label">最高フィーバー継続数</span>
+        <span class="r-value" id="recordFever">0</span>
+      </div>
+    </div>
+    <!-- 最初に開いた時だけ表示（JSの showTitle が出し分けする） -->
+    <div class="tap-to-start" id="tapToStart" aria-hidden="true"><span>TAP TO START</span></div>
+  </div>
+  <!-- タイトル画面右上のオプションボタン（タイトル表示中だけ表示。
+       ゲーム画面のオプションボタンと同じメニューが開く） -->
+  <button class="option-btn title-option-btn" id="titleOptionBtn" aria-label="オプション" aria-haspopup="dialog" aria-expanded="false" aria-controls="optionOverlay" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="square" aria-hidden="true"><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.2 2.2M16.9 16.9l2.2 2.2M19.1 4.9l-2.2 2.2M7.1 16.9l-2.2 2.2"/><circle cx="12" cy="12" r="6.2" stroke-width="2.8"/><circle cx="12" cy="12" r="1.9" fill="currentColor" stroke="none"/></svg></button>
+  </div>
+</div>
+
+<div class="overlay" id="overlay">
+  <div class="result-card over" id="resultCard">
+    <p class="result-title" id="resultTitle">ゲームオーバー</p>
+    <p class="result-sub" id="resultSub"></p>
+    <div class="result-years" id="resultYears"></div>
+    <div class="result-stats" id="resultStats"></div>
+    <div class="result-total" id="resultTotal"></div>
+    <div class="result-fever" id="resultFever"></div>
+    <button class="continue-btn" id="continueBtn">もっと生きのこる！</button>
+    <button class="retry-btn" id="retryBtn">もういっかい</button>
+  </div>
+</div>
+
+<!-- オプションメニュー：BGMと効果音の音量をスライダーで調整する。
+     開いている間はルーレット等の操作を受け付けず、閉じるボタンか
+     パネルの外側タップで閉じる -->
+<div class="option-overlay" id="optionOverlay">
+  <div class="option-card" role="dialog" aria-modal="true" aria-labelledby="optionTitle">
+    <p class="option-title" id="optionTitle">オプション</p>
+    <div class="option-row">
+      <div class="option-row-head">
+        <label for="bgmVolume">BGM</label>
+        <span class="option-value" id="bgmVolumeValue">80%</span>
+      </div>
+      <input class="option-slider" id="bgmVolume" type="range" min="0" max="100" step="1" value="80" aria-label="BGMの音量">
+    </div>
+    <div class="option-row">
+      <div class="option-row-head">
+        <label for="sfxVolume">効果音</label>
+        <span class="option-value" id="sfxVolumeValue">80%</span>
+      </div>
+      <input class="option-slider" id="sfxVolume" type="range" min="0" max="100" step="1" value="80" aria-label="効果音の音量">
+    </div>
+    <button class="option-close-btn" id="optionCloseBtn">とじる</button>
+  </div>
+</div>
+
+<!-- 虹色魚の体の虹色グラデーション（リール内のSVGから参照する） -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<linearGradient id="rainbowFishGrad" x1="0" y1="0" x2="1" y2="0">
+<stop offset="0" stop-color="#ff5c5c"/><stop offset=".2" stop-color="#ff9f43"/>
+<stop offset=".4" stop-color="#ffd166"/><stop offset=".6" stop-color="#57c785"/>
+<stop offset=".8" stop-color="#4fc3e8"/><stop offset="1" stop-color="#b18cff"/>
+</linearGradient>
+</defs></svg>
+
+<script>
+(function () {
+  "use strict";
+
+  /* ================= 設定 ================= */
+  var STAT_DEFS = [
+    { key: "hp",    name: "ちから", color: "#ff8f8f" },
+    { key: "speed", name: "すばやさ",   color: "#5fd4e8" },
+    { key: "brain", name: "かしこさ",   color: "#c39aff" },
+    { key: "health",name: "けんこう",   color: "#8fe3a8" },
+    { key: "luck",  name: "うん",       color: "#ffd166" }
+  ];
+  /* 成長度バーは1周で最大60。通常は1回まわすごとに+10で6回で満タン。
+     フィーバー中は成長度が1回で+1だけ上昇する（下のフィーバー設定参照）。
+     満タンでその周のイベントが発生し、突破するとバーが0に戻って
+     二段階大きくなる。MAX_LAP（10周目）のイベントを突破して
+     10歳になると、おとなになってクリア画面が出る。クリア画面の
+     「もっと生きのこる！」を押すと、ステータス・サイズ・段階表示
+     （おとな）はそのままに11周目から続きが遊べ、ゲームオーバーに
+     なるまで無制限に継続する（11周目以降を突破しても特別な表示は
+     一切出さない）。
+     大きさの段階は、従来の初期サイズを0として数える。
+     あかちゃんの初期サイズは従来より二段階小さい-2で、1回突破する
+     ごとに二段階ずつ大きくなり（-2→0→2→…→16→18）、
+     10回突破して10歳になった時に最大サイズ（段階18）に達して
+     それ以上は大きくならない
+     （SIZE_INITIAL_STAGE／SIZE_STAGES_PER_BREAKTHROUGH／SIZE_MAX_STAGE）。
+     1段階あたりの大きさの増え方は従来のままなので、最大サイズは
+     従来の最大（段階10）より大きくなる。10歳でおとなになって
+     クリアする時点がちょうど最大サイズ（段階18）になる。
+     判定の幅は lapRange の式で
+     周ごとに自動的に決まる。 */
+  var GROWTH_PER_SPIN = 10;
+  var GROWTH_MAX = 60;
+  /* フィーバー設定：
+     - フィーバー突入の判定は成長度を伸ばす前に行う。通常モードで
+       ルーレットをタップした時、まず前演出の抽選を1回行う。結果は
+       どれか1つだけ： 「おや…？」3%／「おやおや…？」（赤字）1%／
+       「おやおやおや…？」（虹色）0%／前演出なし96%。
+       前演出が出たらルーレットはまだ回さず、その文言を表示して待機する
+       （この時点では成長度もステータスも変化しない）。
+       画面のどこかをタップすると突入判定を行い（「おや…？」50%／
+       「おやおや…？」75%／「おやおやおや…？」90%）、成功したら
+       フィーバーに突入してそのままフィーバーの抽選でルーレットが回り
+       （成長度+1）、失敗したら「気のせいだった…」と表示して
+       少し待ってから通常モードの抽選でルーレットが回る（成長度+10）。
+       実質のフィーバー確率は3%×50%＋1%×75%＋0%×90%＝2.25%。
+       前演出なしの場合はそのまま通常モードでルーレットが回る。
+       フィーバー中は前演出の抽選を行わない。成長度は判定結果で
+       確定した+1か+10のどちらか一方だけが加算され、両方は入らない
+     - フィーバー中は成長度が1回で+1だけ上昇し、ルーレットは5つとも
+       +0〜+6と虹色魚の範囲になる（虹色魚は従来の+7の代わり）
+     - フィーバー初期確率は+0から 0/0/0/20/25/20/20/15%
+       （最後の15%が虹色魚）。
+       フィーバーで回すたびに次の回の確率が変わる：
+       上がるのは+0・+5・+6・虹色魚で、それぞれ+0.5%ずつ増える
+       （上限は各25%。25%に達した目はそれ以上上がらない）。
+       減る側（ドナー）は+1→+2→+3→+4の順（初期確率で+1・+2は
+       0%なので実際は+3→+4の順）で、その合計分だけ
+       ドナーが減る。ドナーの残りが配分に足りない回はドナーを
+       0にして、残り分を+0優先・次に大きい目（虹色魚,+6,+5）の順に
+       +0.5%ずつ配分する。+4まで減り切ったらそこで止まり、
+       最終的に+0・+5・+6・虹色魚が25%ずつ（+1〜+4は0%）になる。
+       合計は常に100%。
+     - 虹色魚が出たらそのパラメータに+10し、5つ全部止まった後、
+       虹色魚が出たリールだけ（複数出たら全部）もう一回回る。
+       回り直しの出目は+3/+4/+5/+6/虹色魚が 15/15/30/30/10%で、
+       虹色魚がまた出たら+10してさらに回り直し、出る限り連鎖する。
+       回り直しでは成長度は増えず、フィーバー確率の上昇も進めない
+       （上昇は本回転1回につき1回だけ）。
+     - フィーバー中に5つのルーレットのどれか1つでも+0が出たら、
+       その回でフィーバー終了し、次の回から通常モードに戻る
+       （その回の抽選自体はフィーバーの確率・成長度+1のまま。
+       虹色魚の回り直しがある場合は、回り直しが終わってから終了する）
+     - フィーバーが切れたら（+0で終了、イベント到達、突破、
+       ゲームオーバー、クリア、リトライ）確率は初期値にリセットされ、
+       次の周・次のゲームは通常モードから始まる */
+  /* フィーバー前演出（3段階）。通常モードでタップした時に1回だけ
+     抽選し、chance の確率でどれか1つが出る（合計4%、残り96%は
+     前演出なしでそのまま通常回転）。出た前演出ごとに、再タップ時の
+     フィーバー突入確率 confirm が違う。
+     表示した時の音（notes の2音）も段階ごとに高くなる：
+     「おや…？」659→988Hz（従来通り）、「おやおや…？」880→1319Hz、
+     「おやおやおや…？」1175→1760Hz。音色は3段階共通で、
+     高さだけが5半音ずつ上がる。鳴らす回数 repeat は
+     「おや…？」1回・「おやおや…？」2回連続・
+     「おやおやおや…？」2回連続で繰り返す（最上位は高さだけが
+     一番高い）。繰り返しの間隔
+     interval（1回分の鳴り始めから次が鳴り始めるまで）は
+     「おやおや…？」「おやおやおや…？」とも約0.25秒で同じ
+     （「おや…？」は1回だけなので
+     interval は従来の1回分の基準0.44秒のまま）。
+     鳴り終わる前に再タップされても判定はそのまま進む。 */
+  /* mark は前演出の待機中にマンボウの中心の真上へ出す「？」の色で、
+     テキストの色と同じにする（おや…？は金色・おやおや…？は赤・
+     おやおやおや…？は虹色グラデーション）。 */
+  var FEVER_TEASES = [
+    { text: "おや…？",       cls: "oya-text",             mark: "#ffd166", chance: 0.03, confirm: 0.50, notes: [659, 988],   repeat: 1, interval: 0.44 },
+    { text: "おやおや…？",   cls: "oya-text oya-red",     mark: "#ff5252", chance: 0.01, confirm: 0.75, notes: [880, 1319],  repeat: 2, interval: 0.25 },
+    { text: "おやおやおや…？", cls: "oya-text oya-rainbow", mark: "rainbow", chance: 0.00, confirm: 0.90, notes: [1175, 1760], repeat: 2, interval: 0.25 }
+  ];
+  /* 特殊モード。魚群／クラゲ／チンアナゴの3種類に、それぞれ
+     弱い版と強い版がある。見た目は弱い版が魚10匹／クラゲ1匹／
+     チンアナゴ1本、強い版が魚30匹／クラゲ3匹／チンアナゴ3本。
+     通常モードでタップしてフィーバー前演出にならなかった時に、
+     1回の抽選で弱い版がそれぞれ8%、強い版がそれぞれ1%の確率で
+     モードが変わる（変化なし73%）。
+     弱い版のモード中にタップして前演出にならなかった時は、
+     1回の抽選で15%の確率で同じ種類の強い版に変わり、15%の
+     確率で通常モードに戻り、70%は弱い版のまま継続する。
+     強い版に変わる時はサンプルと同じく追加の生き物が少しずつ
+     入ってきて強い版の見た目に繋がる（もともといた生き物は
+     そのまま）。通常モードに戻る時は、弱い版の生き物が
+     少しずつ去っていく見た目になる（確率の上ではその時点で
+     通常モードで、次のタップから通常の前演出確率になる）。
+     そのタップのスピンは通常通り回り、モードの見た目は
+     そのスピンから表示され、次のタップからモード中の
+     前演出確率（teaseChances、おや…？／おやおや…？／
+     おやおやおや…？の順）になる。モード中は前演出に
+     ならなくてもモードが継続し、突入抽選はしない
+     （弱い版の強化・通常モードへ戻る抽選だけ行う）。
+     フィーバー前演出が出てもモードは終わらず見た目もそのまま
+     残る。前演出に外れた時（「気のせいだった…」）に通常モードに
+     戻り、弱い版・強い版どちらも生き物が少しずつ去っていく
+     見た目になる（弱い版から通常モードに戻る時と同じ去り方）。
+     そのスピンではモード突入抽選をしない。フィーバーに
+     なった時はモードの見た目もそのまま残り、フィーバーが
+     終わった時に通常モードに戻る。試練イベントに入った時点で
+     終了するのは従来通り。そのスピンでバーが満タンになってイベントに
+     入る場合はモード突入・強化・通常モードへの変化をせず
+     イベントを優先する。
+     モード名は表示せず、見た目だけで分かる形にする。
+     前演出からのフィーバー成功率（50%／75%／90%）と
+     通常モードの前演出確率（3%／1%／0%）。
+     実質フィーバー突入確率は、強い版が魚群27.8%／クラゲ32%／
+     チンアナゴ41.5%、弱い版が魚群11.4%／クラゲ9.3%／
+     チンアナゴ6.45%（通常2.25%）。 */
+  var MODE_DEFS = [
+    { id: "school",     kind: "school", weak: false, teaseChances: [0.40, 0.08, 0.02] },  // 強魚群（魚30匹）
+    { id: "jelly",      kind: "jelly",  weak: false, teaseChances: [0.10, 0.30, 0.05] },  // 強クラゲ（クラゲ3匹）
+    { id: "eel",        kind: "eel",    weak: false, teaseChances: [0.05, 0.10, 0.35] },  // 強チンアナゴ（チンアナゴ3本）
+    { id: "schoolWeak", kind: "school", weak: true,  teaseChances: [0.18, 0.02, 0.01] },  // 弱魚群（魚10匹）
+    { id: "jellyWeak",  kind: "jelly",  weak: true,  teaseChances: [0.06, 0.06, 0.02] },  // 弱クラゲ（クラゲ1匹）
+    { id: "eelWeak",    kind: "eel",    weak: true,  teaseChances: [0.03, 0.03, 0.03] }   // 弱チンアナゴ（チンアナゴ1本）
+  ];
+  var MODE_WEAK_ENTRY_CHANCE = 0.08;    // 通常モードから弱い版へ変わる確率（それぞれ8%）
+  var MODE_STRONG_ENTRY_CHANCE = 0.01;  // 通常モードから強い版へ変わる確率（それぞれ1%）
+  var MODE_UPGRADE_CHANCE = 0.15;       // 弱い版が同じ種類の強い版になる確率（15%）
+  var MODE_LEAVE_CHANCE = 0.15;         // 弱い版が通常モードに戻る確率（15%。残り70%は弱い版のまま）
+  var FEVER_GROWTH_PER_SPIN = 1;    // フィーバー中の成長度上昇
+  /* ルーレットの抽選確率（%）。
+     通常：+0/+1/+2/+3/魚が 40/30/20/5/5（魚は従来の+4の代わり）。
+     ただし生まれた時に隠しステータスとして決まる得意な
+     パラメータ（1個50%／2個50%、2個の時は重複なし）は
+     通常ルーレットだけ 20/30/30/10/10 になる。得意な
+     パラメータはプレイ中もクリア／ゲームオーバー画面でも
+     一切表示しない。「もっと生きのこる！」で続けてもそのまま
+     引き継ぎ、新しいプレイ（resetState）ごとに引き直す。
+     フィーバー中の確率と魚の回り直し確率は得意かどうかで
+     変わらない。
+     魚が出たらそのステータスに+5し、5つのリールが全部
+     止まった後に、魚が出たリールだけ（複数なら全部）もう一回
+     回る。回り直しの確率は+0〜+5が 0/10/15/15/30/30で、
+     そこで出た+5は普通の+5として連鎖しない。回り直しでは
+     成長度は増えず、前演出・モード変化の抽選もしない。
+     フィーバー初期：+0〜+6と虹色魚が 0/0/0/20/25/20/20/15
+     （最後の15%が虹色魚。確率表の上では従来の+7枠をそのまま
+     虹色魚枠として使う。フィーバー中は state.feverWeights が
+     回すたびに変化する。上がるのは+0・+5・+6・虹色魚で
+     各+0.5%ずつ・上限各25%、減るのは+1→+4の順。
+     フィーバー中に通常の魚は出ない）。
+     虹色魚が出たらそのステータスに+10し、5つのリールが全部
+     止まった後に、虹色魚が出たリールだけ（複数なら全部）
+     もう一回回る。回り直しの出目は+3/+4/+5/+6/虹色魚が
+     15/15/30/30/10%で、虹色魚がまた出たら+10してさらに
+     回り直し、出る限り連鎖する。回り直しでは成長度は増えず、
+     フィーバー確率の上昇も進めない（上昇は本回転1回につき
+     1回だけ）。本回転で+0が出ていたら、回り直しが終わって
+     からフィーバー終了になる */
+  var NORMAL_WEIGHTS = [40, 30, 20, 5, 5];             // 最後の5%が魚
+  var TALENT_WEIGHTS = [20, 30, 30, 10, 10];           // 得意なパラメータの通常確率（最後の10%が魚）
+  /* 得意なパラメータをランダムに決める。個数は1個50%／2個50%で、
+     5つのキーをシャッフルして先頭から取るので2個でも重複しない */
+  function rollTalentKeys() {
+    var keys = STAT_DEFS.map(function (def) { return def.key; });
+    for (var i = keys.length - 1; i > 0; i--) {
+      var j = Math.floor(Math.random() * (i + 1));
+      var tmp = keys[i]; keys[i] = keys[j]; keys[j] = tmp;
+    }
+    return keys.slice(0, Math.random() < 0.5 ? 1 : 2);
+  }
+  var FISH_RESPIN_WEIGHTS = [0, 10, 15, 15, 30, 30];   // 魚の回り直し（+0〜+5）
+  var FISH = "fish";        // 通常ルーレットの魚の目（数字の目と区別する印）
+  var FISH_VALUE = 5;       // 魚が出た時にそのステータスへ足す値
+  var RAINBOW_FISH = "rainbowFish";  // フィーバーの虹色魚の目（数字の目・通常の魚と区別する印）
+  var RAINBOW_FISH_VALUE = 10;       // 虹色魚が出た時にそのステータスへ足す値
+  /* 虹色魚の回り直しの出目と確率（%）：+3/+4/+5/+6/虹色魚が
+     15/15/30/30/10。虹色魚が出る限り連鎖する */
+  var RAINBOW_RESPIN_VALUES = [3, 4, 5, 6, RAINBOW_FISH];
+  var RAINBOW_RESPIN_WEIGHTS = [15, 15, 30, 30, 10];
+  /* フィーバー初期確率（%）。添字は+0〜+6で、添字7は虹色魚枠
+     （従来の+7枠をそのまま使うので、上昇の仕組みもそのまま） */
+  var FEVER_INITIAL_WEIGHTS = [0, 0, 0, 20, 25, 20, 20, 15];
+  var FEVER_RISING_VALUES = [0, 5, 6, 7];  // フィーバーで確率が上がる目（7は虹色魚枠）
+  var FEVER_RISE_STEP = 0.5;               // 回すたびに上がる目の上昇幅（%）
+  var FEVER_WEIGHT_CAP = 25;               // 上がる目の上限（%）
+  var MAX_LAP = 10;   // 10周目のイベントを突破して10歳になるとおとなになってクリア
+  /* 大きさの段階：従来の初期サイズ＝0、従来の最大サイズ＝10。
+     初期は従来より二段階小さい-2から始まり、イベントを1回突破する
+     ごとに二段階ずつ大きくなる。10回突破して10歳になった時に
+     最大（18）に達し、それ以降はそのまま。
+     SIZE_REFERENCE_STAGE は描画倍率への換算の基準で、従来の最大
+     だった段階10を100として数える。これを基準のままにすることで
+     1段階あたりの大きさの増え方が従来と変わらず、段階18では
+     180になって従来の最大より大きく描かれる。 */
+  var SIZE_INITIAL_STAGE = -2;
+  var SIZE_STAGES_PER_BREAKTHROUGH = 2;
+  var SIZE_MAX_STAGE = 18;
+  var SIZE_REFERENCE_STAGE = 10;
+  /* 年齢の数え方：最初は0歳で、イベントを突破するたびに1歳増える
+     （1周目0歳、2周目1歳、3周目2歳…10周目9歳）。10周目を突破して
+     クリアした時点で10歳になり、「もっと生きのこる！」の11周目も
+     10歳のまま、11周目を突破すると11歳になる。結果画面の
+     「○歳まで生きのこった！」も同じ年齢で、1周目イベントで
+     失敗したら0歳、10周クリアで10歳になる。
+     実際の計算は currentAge（段階表示の近く）で行う。 */
+  /* 段階表示（ひらがな表記）は年齢で切り替える：
+     0歳あかちゃん（1周目）／1〜3歳こども（2〜4周目）／
+     4〜6歳しょうねん（5〜7周目）／7〜9歳わかもの（8〜10周目）／
+     10歳〜おとな（クリア後・「もっと生きのこる！」の継続中）。
+     段階名の左側に年齢を付けて「0歳 あかちゃん」のように表示する。
+     実際の切り替えは stageName で行う */
+  var STAGE_NAMES = ["あかちゃん", "こども", "しょうねん", "わかもの", "おとな"];
+  /* マンボウの定位置（表示エリアは240×198）。
+     イベント以外の時（通常・特殊モード・フィーバー中）は
+     表示エリアの真ん中（120, 99）に置き、イベントの時は
+     従来の位置（102, 94）のままにする。バーが満タンになって
+     「ピンチの予感…」で待機している間は真ん中のままで、
+     タップしてイベントに進んだ時点からイベント位置へスッと
+     滑らかに移動し、イベントを突破したら真ん中へスッと戻る
+     （移動は loop の定位置への引き寄せで行う）。
+     突破時のダッシュやクラゲを食べる動き、失敗時の演出など
+     専用の動きがある間はそちらを優先する。 */
+  var MANBOU_CENTER_X = 120, MANBOU_CENTER_Y = 99;
+  var MANBOU_EVENT_X = 102, MANBOU_EVENT_Y = 94;
+  var WAIT_MSG = "もっと成長できる！<br>もう一回まわそう！";
+  var INITIAL_MSG = "ルーレットを <span class='hl'>タップ</span>して まわそう！<br>バーが 満タンになると イベント発生！<br>ステータスを 育てて 乗り切ろう！";
+  /* 試練イベント定義（判定用ステータスはイベントごとに2種類か3種類）。
+     バーが満タンになるたびに、この9つからランダムに1つを等確率で
+     抽選する（周をまたいだ重複排除はしない。全ステータス4イベントずつ）。
+     成功の幅＝（判定ステータスの合計）÷（ステータスの数）× ダイス3つ合計で、
+     結果の小数点以下は切り捨てる。判定位置（1〜range の抽選）が
+     成功の幅以下なら成功。成功の幅が range 以上なら必ず成功。
+     判定の幅 range は周で決まる。増え方は1周目+100、2周目+200、
+     3周目+300…で、n周目の幅は 100×n(n+1)/2
+     （1周目1〜100、2周目1〜300、3周目1〜600、4周目1000、
+     5周目1500…10周目5500）。 */
+  var EVENT_DEFS = [
+    {
+      id: "current", statKeys: ["hp", "luck"], statNames: ["ちから", "うん"],
+      title: "強い海流に流されそう！",
+      over: "強い海流に 流されてしまった…"
+    },
+    {
+      id: "orca", statKeys: ["hp", "speed"], statNames: ["ちから", "すばやさ"],
+      title: "シャチがおそってきた！",
+      over: "シャチに たべられてしまった…"
+    },
+    {
+      id: "hook", statKeys: ["brain", "luck"], statNames: ["かしこさ", "うん"],
+      title: "釣り針の餌が目の前に垂れてきた！",
+      over: "釣り上げられてしまった…"
+    },
+    {
+      id: "parasite", statKeys: ["hp", "health"], statNames: ["ちから", "けんこう"],
+      title: "寄生虫がたくさんついた！",
+      over: "寄生虫に やられてしまった…"
+    },
+    {
+      id: "ship", statKeys: ["speed", "luck"], statNames: ["すばやさ", "うん"],
+      title: "大きな船が近づいてきた！",
+      over: "スクリューに 轢かれてしまった…"
+    },
+    {
+      id: "lost", statKeys: ["speed", "brain"], statNames: ["すばやさ", "かしこさ"],
+      title: "見知らぬ海域に迷い込んだ！",
+      over: "迷子になってしまった…"
+    },
+    {
+      id: "jelly", statKeys: ["brain", "health"], statNames: ["かしこさ", "けんこう"],
+      title: "クラゲ？ビニール？",
+      over: "ビニール袋を食べてしまった…"
+    },
+    {
+      id: "redtide", statKeys: ["hp", "brain", "health"], statNames: ["ちから", "かしこさ", "けんこう"],
+      title: "海が赤く濁ってきた！",
+      over: "赤潮にやられてしまった…"
+    },
+    {
+      id: "net", statKeys: ["speed", "health", "luck"], statNames: ["すばやさ", "けんこう", "うん"],
+      title: "大きな網が迫ってきた！",
+      over: "網にかかってしまった…"
+    }
+  ];
+  /* 周ごとの判定の幅：n周目は 100×n(n+1)/2
+     （1周目100、2周目300、3周目600、4周目1000、5周目1500…10周目5500）。
+     周を増やしてもこの式のままでよい。 */
+  function lapRange(lap) { return 100 * lap * (lap + 1) / 2; }
+
+  /* ================= 状態 ================= */
+  var state;
+  function resetState() {
+    state = {
+      growth: 0,              // 現在の周の成長度（0〜GROWTH_MAX）
+      lap: 1,                 // 現在の周（1始まり）
+      displayProgress: SIZE_INITIAL_STAGE / SIZE_REFERENCE_STAGE * 100,  // 大きさ描画用 -20〜180（段階-2〜18。なめらかに追従）
+      stats: { hp: 1, speed: 1, brain: 1, health: 1, luck: 1 },
+      talentKeys: rollTalentKeys(),  // 得意なパラメータ（隠しステータス。表示しない。「もっと生きのこる！」では引き継ぎ、新しいプレイで引き直し）
+      phase: "idle",          // title / idle / feverWait / feverMiss / spinning / event / eventWait / dice / judging / over / clear
+      titleElapsed: 0,        // タイトル画面の開始からの秒数（登場アニメ用）
+      doneEventLaps: {},      // 突破済みイベントの周
+      cleared: false,         // 10周目突破で10歳・おとなになったか（続きの周でもtrueのまま）
+      fever: false,           // フィーバー中か（通常モードのタップで前演出抽選→次のタップで突入判定）
+      feverTease: null,       // 待機中のフィーバー前演出（FEVER_TEASES の1つ。待機中でなければ null）
+      feverTeaseElapsed: 0,   // 前演出が出てからの秒数（中心真上の「？」の登場アニメ用）
+      mode: null,             // 特殊モード school / jelly / eel と弱い版 schoolWeak / jellyWeak / eelWeak（nullは通常モード）
+      modeElapsed: 0,         // モード突入からの秒数（登場アニメ用）
+      modeUpgradeElapsed: null, // 弱い版が強い版に変わってからの秒数（追加の生き物の登場アニメ用。nullは未強化）
+      modeLeaveId: null,      // モードが終わって通常モードに戻った時、去っていく生き物のモードid（nullは退場中ではない）
+      modeLeaveElapsed: null, // 生き物が去り始めてからの秒数（退場アニメ用。nullは退場中ではない）
+      feverWeights: FEVER_INITIAL_WEIGHTS.slice(),  // フィーバー現在の確率（+0〜+6と虹色魚枠、合計100）
+      feverDonor: 1,         // 確率が減る側の目（+1から始まり+2,+3,+4と移る）
+      feverSpinCount: 0,     // 今のフィーバーで回した回数（突入したスピンを含む。フィーバー終了で0に戻る）
+      maxFeverSpinCount: 0,  // 最高フィーバー継続：1回のフィーバーで回した回数の、このプレイでの最大（0は未突入。リトライでリセット、「もっと生きのこる！」では累積）
+      currentEvent: null,
+      pendingEvent: null,     // 「ピンチの予感…」待機中に控えている次のイベント（タップで開始）
+      /* イベントの脅威（シャチ・海流・釣り針・寄生虫・船・迷子・
+         クラゲ？ビニール？・赤潮・漁網）の描画状態。
+         kind で描き分け、mode は wait/in/chase/leave/lunge。
+         tilt は漁網の成功時に網が斜めに傾く量。 */
+      hazard: { active: false, kind: null, x: 330, y: 72, tx: MANBOU_EVENT_X, ty: MANBOU_EVENT_Y, mode: "wait", alpha: 1, progress: 0, tilt: 0 },
+      manbou: { x: MANBOU_CENTER_X, y: MANBOU_CENTER_Y, dead: false, dash: 0, spin: 0, runOver: false,
+                swirl: false, swirlT: 0, swirlAng: 0, bite: false, gulp: false,
+                reeled: false, reelT: 0, netted: false, alpha: 1, scaleMul: 1, lostAway: false,
+                jellyEat: null, jellyT: 0 },
+      shake: 0,
+      particles: []
+    };
+  }
+  resetState();
+
+  /* ================= DOM ================= */
+  var $ = function (id) { return document.getElementById(id); };
+  var slotsEl = $("slots"), messageEl = $("message"), textWindowEl = $("textWindow");
+  var sceneBoxEl = $("sceneBox");
+  function setTextMode(mode) {
+    textWindowEl.classList.toggle("mode-dice", mode === "dice");
+  }
+  function refreshTappable() {
+    slotsEl.classList.toggle("tappable", state.phase === "idle");
+    textWindowEl.classList.toggle("tappable",
+      state.phase === "event" || state.phase === "eventWait");
+    /* マンボウ表示エリアも、ルーレット待ち（idle）・イベントの
+       ダイス待ち（event）・フィーバー前演出の待機中（feverWait）・
+       「ピンチの予感…」の待機中（eventWait）はタップで進められる。
+       回転中・ダイス回転中・判定カーソル中は付けないので、
+       連打で二重に進むことはない */
+    sceneBoxEl.classList.toggle("tappable",
+      state.phase === "idle" || state.phase === "event" ||
+      state.phase === "feverWait" || state.phase === "eventWait");
+    document.body.classList.toggle("fever-wait", state.phase === "feverWait");
+    document.body.classList.toggle("event-wait", state.phase === "eventWait");
+  }
+  function setPhase(phase) {
+    state.phase = phase;
+    refreshTappable();
+  }
+  var slotEls = {};
+
+  STAT_DEFS.forEach(function (def) {
+    var d = document.createElement("div");
+    d.className = "slot";
+    d.style.setProperty("--c", def.color);
+    d.innerHTML =
+      '<div class="s-name">' + def.name + "</div>" +
+      '<div class="reel"><span>+?</span></div>' +
+      '<div class="s-val"><b>1</b></div>';
+    slotsEl.appendChild(d);
+    slotEls[def.key] = {
+      root: d,
+      reel: d.querySelector(".reel"),
+      reelText: d.querySelector(".reel span"),
+      val: d.querySelector(".s-val b")
+    };
+  });
+
+  var diceEls = [];
+  var PIP_MAP = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
+  for (var di = 0; di < 3; di++) {
+    var die = document.createElement("div");
+    die.className = "die";
+    for (var pi = 0; pi < 9; pi++) die.appendChild(document.createElement("i"));
+    $("diceRow").appendChild(die);
+    diceEls.push(die);
+  }
+  function drawDie(el, n) {
+    var cells = el.children;
+    for (var i = 0; i < 9; i++) {
+      cells[i].className = PIP_MAP[n].indexOf(i) >= 0 ? ("on" + (n === 1 ? " red" : "")) : "";
+    }
+  }
+  diceEls.forEach(function (el) { drawDie(el, 1); });
+
+  function setMessage(html) { messageEl.innerHTML = "<span>" + html + "</span>"; }
+  function stageName() {
+    var age = currentAge();
+    if (age >= MAX_LAP) return STAGE_NAMES[4];   // 10歳〜 おとな
+    if (age >= 7) return STAGE_NAMES[3];         // 7〜9歳 わかもの
+    if (age >= 4) return STAGE_NAMES[2];         // 4〜6歳 しょうねん
+    if (age >= 1) return STAGE_NAMES[1];         // 1〜3歳 こども
+    return STAGE_NAMES[0];                       // 0歳 あかちゃん
+  }
+  /* 現在の年齢。イベント突破回数そのもので、最初は0歳、
+     突破のたびに1歳増える。クリア直後はまだ lap が10のままなので、
+     突破回数は lap-1 と MAX_LAP の大きい方で数える（targetProgress の
+     大きさの段階と同じ数え方。「もっと生きのこる！」で lap が進めば
+     lap-1 がそのまま年齢になる）。段階表示・結果画面・
+     タイトルの最高年齢記録はすべてこの年齢を使う。 */
+  function currentAge() {
+    return Math.max(state.lap - 1, state.cleared ? MAX_LAP : 0);
+  }
+  function refreshHud() {
+    $("barFill").style.width = (state.growth / GROWTH_MAX * 100) + "%";
+    $("stageLabel").textContent = currentAge() + "歳 " + stageName();
+  }
+  /* フィーバー状態と画面表示をまとめて切り替える。
+     body の fever クラスで画面全体の虹色グラデーション点滅が付き、
+     テキストウインドウ最下部の「（+0が出るまで継続！）」も
+     text-window の fever クラスで表示される。
+     フィーバー終了・イベント・リトライ等で setFever(false) が
+     呼ばれれば、すべて通常の見た目に戻る。 */
+  /* フィーバーの確率を初期値に戻す（フィーバーが切れた時と
+     突入した最初の回の前に呼ぶ） */
+  function resetFeverWeights() {
+    state.feverWeights = FEVER_INITIAL_WEIGHTS.slice();
+    state.feverDonor = 1;
+  }
+  /* フィーバーで1回回した後、次の回の確率へ進める。
+     上がるのは+0・+5・+6・虹色魚（FEVER_RISING_VALUES。虹色魚は
+     添字7の枠）で、上限25%に達していない目がそれぞれ+0.5%ずつ増え、
+     その合計分だけドナー（+1→+2→+3→+4の順）が減る。ドナーの
+     残りが足りない回はドナーを0にして、残り分を+0優先・次に
+     大きい目（虹色魚,+6,+5）の順に+0.5%ずつ配分する。+4まで
+     減り切ったらそこで止まり、+0・+5・+6・虹色魚が25%ずつ
+     （+1〜+4は0%）になる。合計は常に100%を維持する。
+     虹色魚の回り直しでは呼ばない（本回転1回につき1回だけ進める）。 */
+  function advanceFeverWeights() {
+    var w = state.feverWeights;
+    var recipients = FEVER_RISING_VALUES.filter(function (r) {
+      return w[r] < FEVER_WEIGHT_CAP;
+    });
+    if (!recipients.length) return;   // 上がる目が全部上限25%
+    while (state.feverDonor <= 4 && w[state.feverDonor] <= 0) state.feverDonor++;
+    if (state.feverDonor > 4) return;   // +4まで減り切った（最終形）
+    var donor = state.feverDonor;
+    var available = w[donor];
+    /* その目が今回増える分（上限25%を超えない範囲で最大+0.5%） */
+    function increment(r) {
+      return Math.min(FEVER_RISE_STEP, FEVER_WEIGHT_CAP - w[r]);
+    }
+    var needed = recipients.reduce(function (sum, r) {
+      return sum + increment(r);
+    }, 0);
+    if (available >= needed) {
+      recipients.forEach(function (r) { w[r] += increment(r); });
+      w[donor] -= needed;
+    } else {
+      w[donor] = 0;
+      var order = [0, 7, 6, 5].filter(function (r) {
+        return recipients.indexOf(r) >= 0;
+      });
+      var remaining = available;
+      for (var i = 0; i < order.length && remaining > 0; i++) {
+        var add = Math.min(increment(order[i]), remaining);
+        w[order[i]] += add;
+        remaining -= add;
+      }
+    }
+    if (w[donor] <= 0) state.feverDonor = donor + 1;
+  }
+  function setFever(on) {
+    var turningOn = !!on && !state.fever;
+    state.fever = !!on;
+    /* 突入時は初期確率から、終了時は初期確率へリセット。
+       今のフィーバーの回数も突入時・終了時に0に戻す
+       （突入したスピン自体は startSpin で1と数える。
+       最高フィーバー継続 maxFeverSpinCount はここでは消さず、
+       リトライの resetState でだけリセットされる） */
+    if (turningOn || !state.fever) {
+      resetFeverWeights();
+      state.feverSpinCount = 0;
+    }
+    document.body.classList.toggle("fever", state.fever);
+    $("feverChip").classList.toggle("show", state.fever);
+    $("sceneBox").classList.toggle("fever", state.fever);
+    textWindowEl.classList.toggle("fever", state.fever);
+    slotsEl.classList.toggle("fever", state.fever);
+  }
+  /* 特殊モードの突入・強化・通常モードへの変化・終了。
+     突入時は登場アニメを最初から流し、終了時は通常モードに
+     戻る（見た目も消える）。
+     弱い版から強い版への強化では登場アニメは流し直さず、
+     追加の生き物だけが少しずつ入ってくるアニメを始める
+     （もともといた生き物はそのまま）。
+     通常モードに戻る時は（弱い版の抽選で戻る時も、前演出に
+     外れて「気のせいだった…」で終わる時も、弱い版・強い版
+     どちらでも）、確率の上ではその時点で通常モードにしつつ、
+     生き物だけが少しずつ去っていく退場アニメを残す（leaveMode）。
+     モード名はどこにも表示しない。 */
+  function setMode(id) {
+    state.mode = id;
+    state.modeElapsed = 0;
+    state.modeUpgradeElapsed = null;
+    state.modeLeaveId = null;
+    state.modeLeaveElapsed = null;
+  }
+  function upgradeMode(id) {
+    state.mode = id;
+    state.modeUpgradeElapsed = 0;
+    state.modeLeaveId = null;
+    state.modeLeaveElapsed = null;
+  }
+  function leaveMode(id) {
+    state.mode = null;
+    state.modeElapsed = Math.max(state.modeElapsed, 1);
+    /* modeUpgradeElapsed は消さない。弱い版から強くなった強い版では
+       追加分の生き物の登場具合がこれで決まるので、消すと追加分だけ
+       パッと消えてしまう。退場が終わった時点で loop が消す */
+    state.modeLeaveId = id;
+    state.modeLeaveElapsed = 0;
+  }
+  function clearMode() {
+    state.mode = null;
+    state.modeElapsed = 0;
+    state.modeUpgradeElapsed = null;
+    state.modeLeaveId = null;
+    state.modeLeaveElapsed = null;
+  }
+  /* 大きさの目標（-20〜180）。バーが溜まっていく間は大きさを変えず、
+     イベント突破の瞬間だけ二段階大きくなる。段階は初期-2から
+     1回突破ごとに+2ずつ増えて（-2→0→2→…→16→18）、
+     10回突破して10歳になった時に180＝最大サイズに達し、
+     それ以上は大きくならない。換算の基準（段階10＝100）は
+     従来のままなので、1回突破ごとの大きさの増え方は変わらず、
+     最大サイズは従来の最大（100）より大きくなる。
+     10歳でおとなになってクリアする時点がちょうど最大サイズになる。
+     クリア直後はまだ lap が10のままなので、突破回数は
+     lap-1 と MAX_LAP の大きい方で数える（続きで lap が進めば
+     lap-1 がそのまま突破回数になる）。
+     displayProgress がなめらかに追従するので、突破時に
+     ぐっと大きくなる動きになる。 */
+  function targetProgress() {
+    var breakthroughs = Math.max(state.lap - 1, state.cleared ? MAX_LAP : 0);
+    var stage = Math.min(SIZE_MAX_STAGE,
+      SIZE_INITIAL_STAGE + breakthroughs * SIZE_STAGES_PER_BREAKTHROUGH);
+    return stage / SIZE_REFERENCE_STAGE * 100;
+  }
+  /* バー満タン時に呼ばれる。9イベントから等確率で1つ抽選し、
+     その周の判定の幅を付けて返す。突破済みの周では null。 */
+  function drawEvent(lap) {
+    if (state.doneEventLaps[lap]) return null;
+    var def = EVENT_DEFS[Math.floor(Math.random() * EVENT_DEFS.length)];
+    return {
+      id: def.id, statKeys: def.statKeys.slice(), statNames: def.statNames.slice(),
+      title: def.title, over: def.over,
+      lap: lap,
+      range: lapRange(lap)
+    };
+  }
+  function advanceLap() {
+    state.lap += 1;
+    state.growth = 0;
+    setFever(false);   // 次の周は通常モードから
+    clearMode();       // 特殊モードも次の周へは持ち越さない
+    refreshHud();
+  }
+  function refreshStats(bumpKey) {
+    STAT_DEFS.forEach(function (def) {
+      var v = slotEls[def.key].val;
+      v.textContent = state.stats[def.key];
+      if (def.key === bumpKey) {
+        v.classList.remove("bump"); void v.offsetWidth; v.classList.add("bump");
+      }
+    });
+  }
+
+  /* ================= 音 (Web Audio 合成) =================
+     BGMと効果音は別々の音量で管理する。audioVolumes.bgm /
+     audioVolumes.sfx（どちらも0〜1、既定0.8＝80%）がそれぞれの
+     音量で、実際の出力は bgmGain / sfxGain の2つのゲインを通る。
+     効果音だけはゲインに SFX_VOLUME_SCALE（1.25）を掛けるので、
+     80%の時に従来の100%と同じ大きさになり、100%では
+     従来より少し大きくなる。BGMは表示%がそのままゲインになる。
+     すでに保存されている設定がある場合は、その%を優先する。
+     オプションメニューのスライダー（0〜100%）から
+     setBgmVolume / setSfxVolume を呼んで調整し、0にすると
+     その音だけ消音になる。設定は localStorage に保存するので、
+     メニューを閉じて開き直しても、ページを開き直しても残る。
+     保存先が使えない環境では、その場の調整だけは効いて
+     ゲーム自体は止めない（記録の保存と同じ扱い）。
+     フィーバー以外のBGM（タイトル／通常／イベント／
+     ゲームオーバー／クリア）は、スライダーに対して
+     約7割の音量で鳴らす。フィーバーBGMだけはスライダー
+     通りの音量のまま。
+     フィーバー前演出の表示中と、バー満タン時の
+     「ピンチの予感…」の待機中は、BGMをそのさらに半分の
+     音量に下げる（setBgmDucked。スライダーを動かしても
+     その半分になる）。前演出が出た瞬間にまずBGMを下げてから
+     効果音を鳴らし、再タップでフィーバー／気のせいが
+     決まったら元の音量に戻す。「ピンチの予感…」の間は
+     今流れているBGM（通常ならスライダーの約35%、フィーバー
+     BGMなら約50%）を半分にし、タップしてイベントに進んだら
+     イベントBGM「迫る影」が通常音量（約70%）で流れる。 */
+  var AUDIO_VOLUMES_KEY = "manbouyu-cheng:audio-volumes:v1";
+  var DEFAULT_VOLUME = 0.8;        // BGM・効果音とも既定は80%
+  var SFX_VOLUME_SCALE = 1.25;     // 効果音80%＝従来の100%の大きさ
+  function sanitizeVolume(value) {
+    if (value === null || value === undefined || value === "") return DEFAULT_VOLUME;
+    var n = Number(value);
+    return isFinite(n) ? Math.min(1, Math.max(0, n)) : DEFAULT_VOLUME;
+  }
+  function loadAudioVolumes() {
+    var volumes = { bgm: DEFAULT_VOLUME, sfx: DEFAULT_VOLUME };
+    try {
+      var raw = window.localStorage.getItem(AUDIO_VOLUMES_KEY);
+      if (!raw) return volumes;
+      var parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== "object") return volumes;
+      volumes.bgm = sanitizeVolume(parsed.bgm);
+      volumes.sfx = sanitizeVolume(parsed.sfx);
+    } catch (e) { /* 保存先が使えない時は既定の音量から始める */ }
+    return volumes;
+  }
+  function saveAudioVolumes() {
+    try {
+      window.localStorage.setItem(AUDIO_VOLUMES_KEY, JSON.stringify(audioVolumes));
+    } catch (e) { /* 保存できなくても調整とゲームは続ける */ }
+  }
+  var audioCtx = null;
+  var audioVolumes = loadAudioVolumes();
+  var bgmGain = null, sfxGain = null;
+  /* 再生中のBGMの場面（nullは無音。最初のタイトル画面など）。
+     場面の切り替えは下の setBgm で行う */
+  var bgmScene = null;
+  /* フィーバー以外のBGMはスライダーの約7割の音量で鳴らす。
+     フィーバーBGM（きらきら大漁）だけはスライダー通りの
+     音量のまま。スライダーの値そのものは変えず、出力だけを
+     下げるので、スライダーを動かしても常に「設定の7割」になる */
+  var BGM_NON_FEVER_FACTOR = 0.7;
+  /* フィーバー前演出の表示中と「ピンチの予感…」の待機中は
+     BGM を半分にする（ダッキング）。スライダーの値そのものは
+     変えず、出力だけを半分にするので、待機中にスライダーを
+     動かしても「設定の半分」になり、戻す時は設定通りの
+     音量にそのまま戻る */
+  var BGM_DUCK_FACTOR = 0.5;
+  var bgmDucked = false;
+  function bgmOutputVolume() {
+    var sceneFactor = bgmScene === "fever" ? 1 : BGM_NON_FEVER_FACTOR;
+    return audioVolumes.bgm * sceneFactor * (bgmDucked ? BGM_DUCK_FACTOR : 1);
+  }
+  function setBgmDucked(ducked) {
+    bgmDucked = !!ducked;
+    applyAudioVolumes();
+  }
+  function applyAudioVolumes() {
+    if (!audioCtx) return;
+    var t = audioCtx.currentTime;
+    if (bgmGain) bgmGain.gain.setTargetAtTime(bgmOutputVolume(), t, 0.01);
+    if (sfxGain) sfxGain.gain.setTargetAtTime(audioVolumes.sfx * SFX_VOLUME_SCALE, t, 0.01);
+  }
+  /* オプションメニューのスライダー用。0〜1に丸めて保存し、
+     再生中でもすぐ反映する（BGMは聞きながら調整できる） */
+  function setBgmVolume(v) {
+    audioVolumes.bgm = sanitizeVolume(v);
+    applyAudioVolumes();
+    saveAudioVolumes();
+  }
+  function setSfxVolume(v) {
+    audioVolumes.sfx = sanitizeVolume(v);
+    applyAudioVolumes();
+    saveAudioVolumes();
+  }
+  function ensureAudio() {
+    if (!audioCtx) {
+      try {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        bgmGain = audioCtx.createGain();
+        sfxGain = audioCtx.createGain();
+        bgmGain.gain.value = bgmOutputVolume();
+        sfxGain.gain.value = audioVolumes.sfx * SFX_VOLUME_SCALE;
+        bgmGain.connect(audioCtx.destination);
+        sfxGain.connect(audioCtx.destination);
+      } catch (e) { audioCtx = null; bgmGain = null; sfxGain = null; /* no audio */ }
+    }
+    if (audioCtx && audioCtx.state === "suspended") {
+      /* 再開が終わるまでの Promise を返す。最初に開いた時の
+         タイトルタップのように、タップ直後に鳴らす音は
+         これを待ってから鳴らさないと、再開前に予約した音が
+         消えてしまうことがある */
+      return Promise.resolve(audioCtx.resume()).catch(function () { /* no audio */ });
+    }
+    return Promise.resolve();
+  }
+  function tone(freq, dur, type, vol, delay, slideTo) {
+    if (!audioCtx || audioVolumes.sfx <= 0) return;
+    var t = audioCtx.currentTime + (delay || 0);
+    var o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.type = type || "square";
+    o.frequency.setValueAtTime(freq, t);
+    if (slideTo) o.frequency.exponentialRampToValueAtTime(Math.max(30, slideTo), t + dur);
+    g.gain.setValueAtTime(vol || 0.06, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    /* 効果音は sfxGain を通す（BGMと別に音量調整できるように） */
+    o.connect(g); g.connect(sfxGain || audioCtx.destination);
+    o.start(t); o.stop(t + dur + 0.02);
+  }
+  var sfx = {
+    tick:    function () { tone(880, 0.03, "square", 0.018); },
+    /* オプションメニューで効果音スライダーを動かした時の確認音 */
+    preview: function () { tone(784, 0.12, "triangle", 0.07); },
+    /* フィーバー中のルーレット回転音（最終案：回転音案2）。
+       ピコピコした矩形波の1音（音量0.04）で、startSpin 側で音程が
+       上がり下がりする高速アルペジオとして並べる。
+       通常モードの回転音は従来通り tick のまま */
+    spinArp: function (freq) { tone(freq, 0.06, "square", 0.04); },
+    /* リールが止まって+の値が出た時の音。+4までは従来通りで、
+       +5以上（フィーバー中・魚の目・魚の回り直し・虹色魚の+10で
+       出る）は最終案セットA（キラキラ上昇音）の plusSparkle に
+       置き換える */
+    stop:    function (n) {
+      if (n >= 5) { sfx.plusSparkle(n); return; }
+      tone(520 + n * 160, 0.1, "square", 0.055); tone(1040 + n * 320, 0.12, "triangle", 0.05, 0.02);
+    },
+    /* +5以上の派手な音（最終案：セットA キラキラ上昇音）。
+       三角波の上昇音にオクターブ上のきらめきを重ね、
+       +5→+6→虹色魚の+10の順に長く・派手になる */
+    plusSparkle: function (n) {
+      var runs = {
+        5: [1319, 1568, 2093],
+        6: [1319, 1568, 2093, 2637],
+        10: [1047, 1319, 1568, 2093, 2637, 3136]
+      };
+      var notes = runs[n] || runs[5];
+      notes.forEach(function (f, i) {
+        tone(f, 0.16, "triangle", 0.075, i * 0.06);
+        if (f <= 2093) tone(f * 2, 0.1, "sine", 0.032, i * 0.06 + 0.02);
+      });
+      var end = notes.length * 0.06;
+      if (n === 5) {
+        tone(2637, 0.26, "sine", 0.055, end);
+        tone(2093, 0.26, "triangle", 0.05, end);
+      } else {
+        [2093, 2637, 3136].forEach(function (f) {
+          tone(f, n >= 10 ? 0.46 : 0.32, "triangle", 0.045, end);
+        });
+        tone(4186, n >= 10 ? 0.4 : 0.26, "sine", 0.03, end + 0.03);
+      }
+    },
+    /* ルーレットが回り終わった後の音。vol を渡すとその音量で鳴る
+       （タイトルタップだけ約2倍の0.14で鳴らし、省略時の
+       ルーレット終了後などは従来通り0.07） */
+    growth:  function (vol) { [523, 659, 784].forEach(function (f, i) { tone(f, 0.14, "triangle", vol || 0.07, i * 0.09); }); },
+    fever:   function () { [784, 988, 1175, 1568, 1175, 1568].forEach(function (f, i) { tone(f, 0.16, "square", 0.045, i * 0.09); }); },
+    /* フィーバー前演出の音。notes（FEVER_TEASES の段階ごとの2音）を
+       渡すとその高さで鳴り、省略時は「おや…？」の従来の高さになる。
+       repeat 回だけ同じ音を繰り返す（「おや…？」1回・
+       「おやおや…？」2回・「おやおやおや…？」2回）。
+       繰り返しの間隔 interval は段階ごとで、
+       「おやおや…？」「おやおやおや…？」とも約0.25秒で同じ
+       （省略時は従来の0.44秒）。
+       1回分は基準0.44秒のうち0.16秒後に2音目が鳴って合計約0.38秒
+       なので、間隔を早めた段階では2音目までの時間と音の長さも
+       間隔に比例して縮め、次が鳴る前に1回分が鳴り終わるようにする
+       （音色・高さは段階によらず共通の形のまま）。
+       音量は従来の0.07から約1.5倍の0.105に大きくし、
+       鳴る直前にBGMを半分に下げる（setBgmDucked）ので
+       前演出の音がはっきり聞こえる。delay はその
+       BGMを下げ終えてから鳴らし始めるための遅延（秒）。 */
+    oya:     function (notes, repeat, interval, delay) {
+      var n = notes || [659, 988];
+      var count = repeat || 1;
+      var gap = interval || 0.44;
+      var base = delay || 0;
+      var scale = gap / 0.44;
+      for (var i = 0; i < count; i++) {
+        tone(n[0], 0.14 * scale, "triangle", 0.105, base + i * gap);
+        tone(n[1], 0.22 * scale, "triangle", 0.105, base + i * gap + 0.16 * scale);
+      }
+    },
+    miss:    function () { tone(587, 0.18, "triangle", 0.06); tone(440, 0.3, "triangle", 0.06, 0.18); },
+    alarm:   function () { for (var i = 0; i < 3; i++) { tone(988, 0.16, "square", 0.05, i * 0.34); tone(659, 0.16, "square", 0.05, i * 0.34 + 0.17); } },
+    dice:    function () { tone(300 + Math.random() * 500, 0.04, "square", 0.03); },
+    land:    function () { tone(180, 0.09, "triangle", 0.09, 0, 90); },
+    judge:   function () { tone(1200, 0.03, "square", 0.02); },
+    success: function () { [523, 659, 784, 1047].forEach(function (f, i) { tone(f, 0.2, "triangle", 0.08, i * 0.11); }); },
+    /* イベント失敗音は全イベント共通のこの1種類だけ */
+    fail:    function () { tone(392, 0.35, "sawtooth", 0.05, 0, 196); tone(196, 0.6, "sawtooth", 0.05, 0.3, 65); },
+    clear:   function () { [523, 659, 784, 1047, 784, 1047, 1319].forEach(function (f, i) { tone(f, 0.22, "triangle", 0.08, i * 0.13); }); }
+  };
+  /* ================= BGM =================
+     場面ごとの曲（サンプルのBGM候補から選ばれた5曲）：
+       normal   「のんびり波」   タイトル／通常（特殊モード含む）
+       fever    「きらきら大漁」 フィーバー中
+       event    「迫る影」       試練イベント中
+       gameover 「深海の鼓動」   ゲームオーバー画面
+       clear    「ノリノリ海流」 クリア時（おとなになった時〜クリア画面）
+     どれも4小節ループのチップチューン風で、Web Audioで合成する。
+     melody は [MIDIノート番号, 長さ（8分音符単位）] の並びで合計32、
+     0は休符。chords は小節ごとの [ベースのルート, コードの音] で、
+     アルペジオ／パッドはコードの音から作る。
+     切り替えは setBgm(場面) で行い、同じ場面の曲が再生中なら
+     最初から鳴らし直さない（タイトル→通常のように同じ曲の
+     場面移動では途切れない）。
+     最初に開いた時のタイトル画面は「TAP TO START」を被せて
+     タップするまで無音で、そのタップで「のんびり波」が
+     鳴り始めてタイトル画面のままになる（もう一度タップで
+     ゲーム開始）。「もういっかい」でタイトルに戻った時は
+     被せず、その時点で「のんびり波」に切り替わって鳴り続ける。
+     BGMの音量は audioVolumes.bgm（bgmGain）で効果音と別に
+     管理し、オプションメニューのスライダーで調整できる。
+     フィーバー以外の曲はスライダーの約7割の音量で鳴り、
+     フィーバーの曲だけスライダー通りの音量になる
+     （bgmOutputVolume。場面が変わる setBgm で反映する）。 */
+  var BGM_TRACKS = {
+    normal: { name: "のんびり波", bpm: 84,
+      lead: "triangle", leadVol: 0.05, bass: "half", arp: "up8",
+      arpType: "triangle", arpVol: 0.024, drums: "none",
+      chords: [[48, [60, 64, 67]], [45, [57, 60, 64]], [41, [57, 60, 65]], [43, [55, 59, 62]]],
+      melody: [[76,2],[79,2],[81,2],[79,2], [76,2],[81,2],[79,2],[76,2],
+               [77,2],[81,2],[79,2],[77,2], [71,2],[74,2],[79,4]] },
+    fever: { name: "きらきら大漁", bpm: 160,
+      lead: "square", leadVol: 0.034, bass: "root8", bassType: "square", bassVol: 0.03,
+      arp: "up16", arpType: "square", arpVol: 0.015, drums: "drive",
+      chords: [[50, [57, 62, 66]], [45, [57, 61, 64]], [47, [59, 62, 66]], [43, [55, 59, 62]]],
+      melody: [[86,1],[81,1],[78,1],[81,1],[83,2],[81,2],
+               [85,1],[81,1],[76,1],[81,1],[83,2],[81,2],
+               [83,1],[78,1],[74,1],[78,1],[79,2],[78,2],
+               [79,1],[83,1],[86,1],[83,1],[81,2],[78,2]] },
+    event: { name: "迫る影", bpm: 112,
+      lead: "square", leadVol: 0.03, bass: "root8", bassType: "triangle", bassVol: 0.06,
+      arp: "up16", arpType: "square", arpVol: 0.013, drums: "pulse",
+      chords: [[45, [57, 60, 64]], [45, [57, 60, 64]], [41, [57, 60, 65]], [40, [56, 59, 64]]],
+      melody: [[81,2],[80,1],[81,1],[76,4], [77,2],[76,2],[74,2],[76,2],
+               [77,4],[72,2],[74,2], [80,2],[71,2],[76,4]] },
+    gameover: { name: "深海の鼓動", bpm: 96,
+      lead: "triangle", leadVol: 0.052, bass: "half", arp: "pad",
+      arpType: "triangle", arpVol: 0.028, drums: "heart",
+      chords: [[50, [57, 62, 65]], [46, [58, 62, 65]], [43, [55, 58, 62]], [45, [57, 61, 64]]],
+      melody: [[74,4],[0,2],[77,2], [82,4],[81,2],[77,2],
+               [79,4],[77,2],[74,2], [73,2],[76,2],[81,4]] },
+    clear: { name: "ノリノリ海流", bpm: 140,
+      lead: "square", leadVol: 0.034, bass: "sync", bassType: "square", bassVol: 0.03,
+      arp: "up8", arpType: "square", arpVol: 0.016, drums: "funk",
+      chords: [[48, [60, 64, 67]], [48, [60, 64, 67]], [41, [57, 60, 65]], [43, [55, 59, 62]]],
+      melody: [[0,1],[76,1],[0,1],[79,1],[81,1],[0,1],[79,2],
+               [0,1],[76,1],[79,1],[0,1],[84,2],[81,2],
+               [0,1],[77,1],[0,1],[81,1],[84,1],[0,1],[81,2],
+               [83,1],[0,1],[79,1],[74,1],[76,2],[74,2]] }
+  };
+  /* ドラムパターン（1小節=16分音符16ステップ）。
+     hat は [ステップ, 音量] の並び */
+  var BGM_DRUMS = {
+    none:  { kick: [], snare: [], hat: [] },
+    drive: { kick: [0, 4, 8, 12], snare: [4, 12],
+             hat: [[0, .011], [2, .02], [4, .011], [6, .02], [8, .011], [10, .02], [12, .011], [14, .02]] },
+    funk:  { kick: [0, 6, 8, 14], snare: [4, 12],
+             hat: [[0, .011], [2, .018], [4, .011], [6, .018], [8, .011], [10, .018], [12, .011], [14, .018]] },
+    pulse: { kick: [0, 8], snare: [],
+             hat: [[0, .014], [2, .007], [4, .014], [6, .007], [8, .014], [10, .007], [12, .014], [14, .007]] },
+    heart: { kick: [0, 3, 8, 11], snare: [], hat: [] }
+  };
+  var BGM_STEPS = 64;   // 4小節 × 16分音符16ステップ
+  var bgmTimer = null, bgmEvents = null, bgmStep = 0, bgmNextTime = 0, bgmStepDur = 0.15;
+  /* 再生中の場面 bgmScene は音量管理のところで宣言している
+     （フィーバー以外を7割にする判定に使うため） */
+  var noiseBuffer = null;
+
+  function midiFreq(m) { return 440 * Math.pow(2, (m - 69) / 12); }
+
+  /* 曲の定義から、ステップごとの演奏イベントに展開する */
+  function buildBgmEvents(track) {
+    var steps = [];
+    for (var i = 0; i < BGM_STEPS; i++) steps.push([]);
+    function note(step, midi, durSteps, type, vol, gate) {
+      steps[step % BGM_STEPS].push({ kind: "note", freq: midiFreq(midi),
+        durSteps: durSteps, type: type, vol: vol, gate: gate });
+    }
+    // メロディ
+    var pos8 = 0;
+    track.melody.forEach(function (n) {
+      if (n[0] > 0) note(pos8 * 2, n[0], n[1] * 2, track.lead, track.leadVol,
+                         track.lead === "triangle" ? 0.97 : 0.88);
+      pos8 += n[1];
+    });
+    var bassType = track.bassType || "triangle";
+    var bassVol = track.bassVol || 0.055;
+    var drums = BGM_DRUMS[track.drums] || BGM_DRUMS.none;
+    for (var bar = 0; bar < 4; bar++) {
+      var base = bar * 16;
+      var root = track.chords[bar][0];
+      var tones = track.chords[bar][1];
+      // ベース
+      if (track.bass === "half") {
+        note(base, root, 8, bassType, bassVol, 0.95);
+        note(base + 8, root + 7, 8, bassType, bassVol, 0.95);
+      } else if (track.bass === "sync") {
+        [[0, 0, 3], [3, 12, 1], [4, 0, 2], [7, 0, 1],
+         [8, 12, 2], [11, 0, 1], [12, 7, 2], [14, 12, 2]].forEach(function (p) {
+          note(base + p[0], root + p[1], p[2], bassType, bassVol, 0.9);
+        });
+      } else {   // root8: 8分音符でルートを刻む
+        for (var s8 = 0; s8 < 8; s8++) {
+          note(base + s8 * 2, root, 2, bassType, bassVol, 0.9);
+        }
+      }
+      // アルペジオ／パッド（コードの音を 0→1→2→1 と回す）
+      if (track.arp === "pad") {
+        tones.forEach(function (m) { note(base, m, 16, track.arpType, track.arpVol, 1); });
+      } else if (track.arp === "up8" || track.arp === "up16") {
+        var every = track.arp === "up16" ? 1 : 2;
+        for (var s = 0; s < 16; s += every) {
+          var idx = [0, 1, 2, 1][Math.floor(s / every) % 4];
+          note(base + s, tones[idx], every, track.arpType, track.arpVol, 0.9);
+        }
+      }
+      // ドラム
+      drums.kick.forEach(function (s) { steps[base + s].push({ kind: "kick" }); });
+      drums.snare.forEach(function (s) { steps[base + s].push({ kind: "snare" }); });
+      drums.hat.forEach(function (h) { steps[base + h[0]].push({ kind: "hat", vol: h[1] }); });
+    }
+    return steps;
+  }
+
+  /* BGM用の音（tone と違い、長さの間ほぼ同じ音量で伸ばす）。
+     出力は bgmGain を通るので、効果音と別に音量調整でき、
+     スライダーを下げると予約済みの音もゲインで小さくなる */
+  function bgmNote(freq, dur, type, vol, delay) {
+    if (!audioCtx || audioVolumes.bgm <= 0) return;
+    var t = audioCtx.currentTime + delay;
+    var o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(freq, t);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(vol, t + 0.012);
+    g.gain.setValueAtTime(vol * 0.75, Math.max(t + 0.012, t + dur - 0.04));
+    g.gain.linearRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(bgmGain || audioCtx.destination);
+    o.start(t); o.stop(t + dur + 0.02);
+  }
+  function bgmNoise(dur, vol, delay, filterType, filterFreq) {
+    if (!audioCtx || audioVolumes.bgm <= 0) return;
+    if (!noiseBuffer) {
+      noiseBuffer = audioCtx.createBuffer(1, audioCtx.sampleRate, audioCtx.sampleRate);
+      var data = noiseBuffer.getChannelData(0);
+      for (var i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    }
+    var t = audioCtx.currentTime + delay;
+    var src = audioCtx.createBufferSource();
+    src.buffer = noiseBuffer; src.loop = true;
+    var filter = audioCtx.createBiquadFilter();
+    filter.type = filterType; filter.frequency.value = filterFreq;
+    var g = audioCtx.createGain();
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(filter); filter.connect(g); g.connect(bgmGain || audioCtx.destination);
+    src.start(t); src.stop(t + dur + 0.02);
+  }
+  function bgmKick(delay) {
+    if (!audioCtx || audioVolumes.bgm <= 0) return;
+    var t = audioCtx.currentTime + delay;
+    var o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.type = "sine";
+    o.frequency.setValueAtTime(150, t);
+    o.frequency.exponentialRampToValueAtTime(48, t + 0.12);
+    g.gain.setValueAtTime(0.085, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.13);
+    o.connect(g); g.connect(bgmGain || audioCtx.destination);
+    o.start(t); o.stop(t + 0.15);
+  }
+  function playBgmEvent(ev, delay) {
+    if (ev.kind === "note") {
+      bgmNote(ev.freq, Math.max(0.03, ev.durSteps * bgmStepDur * ev.gate), ev.type, ev.vol, delay);
+    } else if (ev.kind === "kick") {
+      bgmKick(delay);
+    } else if (ev.kind === "snare") {
+      bgmNoise(0.11, 0.045, delay, "bandpass", 1800);
+      bgmNote(196, 0.06, "triangle", 0.025, delay);
+    } else if (ev.kind === "hat") {
+      bgmNoise(0.035, ev.vol, delay, "highpass", 7500);
+    }
+  }
+  /* 先読みスケジューラ: 少し先のステップまで予約してループさせる。
+     BGM音量0の間も進行し、音だけが止まる（tone と同じ扱い）。
+     スライダーを上げれば、その場面の曲が途中から聞こえる。
+     タブを離れてタイマーが止まっていた間は、過ぎたステップを
+     まとめて鳴らさず現在時刻から再開する */
+  function scheduleBgm() {
+    if (bgmNextTime < audioCtx.currentTime - 0.25) {
+      bgmNextTime = audioCtx.currentTime + 0.06;
+    }
+    while (bgmNextTime < audioCtx.currentTime + 0.15) {
+      var delay = Math.max(0, bgmNextTime - audioCtx.currentTime);
+      bgmEvents[bgmStep].forEach(function (ev) { playBgmEvent(ev, delay); });
+      bgmNextTime += bgmStepDur;
+      bgmStep = (bgmStep + 1) % BGM_STEPS;
+    }
+  }
+  function stopBgm() {
+    if (bgmTimer !== null) { clearInterval(bgmTimer); bgmTimer = null; }
+    bgmScene = null;
+  }
+  /* 場面の曲に切り替える。同じ場面の曲が再生中なら何もしない
+     （タイトル→通常など、同じ「のんびり波」のまま途切れない）。
+     音がまだ使えない環境では何もしない */
+  function setBgm(scene) {
+    if (scene === bgmScene && bgmTimer !== null) return;
+    var track = BGM_TRACKS[scene];
+    if (!track) return;
+    stopBgm();
+    ensureAudio();
+    if (!audioCtx) return;
+    bgmScene = scene;
+    /* フィーバー⇄それ以外で音量の割合が変わるので、
+       場面が決まった時点でゲインに反映する */
+    applyAudioVolumes();
+    bgmEvents = buildBgmEvents(track);
+    bgmStepDur = 60 / track.bpm / 4;
+    bgmStep = 0;
+    bgmNextTime = audioCtx.currentTime + 0.06;
+    bgmTimer = setInterval(scheduleBgm, 40);
+    scheduleBgm();
+  }
+
+  /* ================= オプションメニュー =================
+     歯車ボタンを押すと開き、BGMと効果音の音量をそれぞれ
+     スライダー（0〜100%）で調整できる。動かすとその場で
+     音量に反映され（BGMは聞きながら調整できる。効果音は
+     確認音が鳴る）、設定は保存されて次に開いた時も残る。
+     スライダーを0にすれば、その音だけ消音になる。
+     開いている間は画面全体を覆うのでルーレット等の操作は
+     受け付けず、閉じるボタンかパネルの外側タップで閉じる。
+     フィーバー前演出の待機中に開いても、突入判定には進まない
+     （下の feverWait のタップ処理で除外している）。 */
+  var optionBtnEl = $("optionBtn"), titleOptionBtnEl = $("titleOptionBtn");
+  var optionBtnEls = [optionBtnEl, titleOptionBtnEl];
+  var lastOptionTriggerEl = optionBtnEl;   // 閉じた時にフォーカスを戻すボタン
+  var optionOverlayEl = $("optionOverlay");
+  var bgmSliderEl = $("bgmVolume"), sfxSliderEl = $("sfxVolume");
+  function updateSliderUi(sliderEl, valueEl, percent) {
+    sliderEl.value = percent;
+    sliderEl.style.setProperty("--fill", percent + "%");
+    valueEl.textContent = percent + "%";
+  }
+  function syncOptionUi() {
+    updateSliderUi(bgmSliderEl, $("bgmVolumeValue"), Math.round(audioVolumes.bgm * 100));
+    updateSliderUi(sfxSliderEl, $("sfxVolumeValue"), Math.round(audioVolumes.sfx * 100));
+  }
+  function isOptionOpen() { return optionOverlayEl.classList.contains("show"); }
+  function openOption(triggerEl) {
+    ensureAudio();
+    syncOptionUi();
+    lastOptionTriggerEl = triggerEl || optionBtnEl;
+    optionOverlayEl.classList.add("show");
+    optionBtnEls.forEach(function (el) { el.setAttribute("aria-expanded", "true"); });
+    bgmSliderEl.focus();
+  }
+  function closeOption() {
+    if (!isOptionOpen()) return;
+    optionOverlayEl.classList.remove("show");
+    optionBtnEls.forEach(function (el) { el.setAttribute("aria-expanded", "false"); });
+    /* 開いた時のボタンへ戻す（タイトル用はタイトル表示中だけ
+       見えているので、隠れている場合はゲーム画面用へ戻す） */
+    (lastOptionTriggerEl.hidden ? optionBtnEl : lastOptionTriggerEl).focus();
+  }
+  optionBtnEls.forEach(function (btnEl) {
+    btnEl.addEventListener("click", function () {
+      ensureAudio();
+      sfx.tick();
+      openOption(btnEl);
+    });
+  });
+  $("optionCloseBtn").addEventListener("click", function () {
+    ensureAudio();
+    sfx.tick();
+    closeOption();
+  });
+  /* パネルの外側タップで閉じる（パネル内のタップでは閉じない）。
+     スライダーをドラッグしてパネルの外で離した場合に
+     閉じてしまわないよう、押し始めも外側だった時だけ閉じる */
+  var optionPointerDownOutside = false;
+  optionOverlayEl.addEventListener("pointerdown", function (e) {
+    optionPointerDownOutside = e.target === optionOverlayEl;
+  });
+  optionOverlayEl.addEventListener("click", function (e) {
+    if (optionPointerDownOutside && e.target === optionOverlayEl) closeOption();
+    optionPointerDownOutside = false;
+  });
+  bgmSliderEl.addEventListener("input", function () {
+    var percent = Number(this.value);
+    setBgmVolume(percent / 100);
+    updateSliderUi(this, $("bgmVolumeValue"), percent);
+  });
+  var lastSfxPreviewAt = 0;
+  function previewSfxVolume() {
+    var now = Date.now();
+    if (now - lastSfxPreviewAt < 180) return;
+    lastSfxPreviewAt = now;
+    ensureAudio();
+    sfx.preview();
+  }
+  sfxSliderEl.addEventListener("input", function () {
+    var percent = Number(this.value);
+    setSfxVolume(percent / 100);
+    updateSliderUi(this, $("sfxVolumeValue"), percent);
+    /* 動かしている間、確認音を間引いて鳴らして音量を確かめられるようにする */
+    previewSfxVolume();
+  });
+  /* 離した時にも最終の音量で確認音を鳴らす */
+  sfxSliderEl.addEventListener("change", previewSfxVolume);
+  /* Escで閉じ、Tabはメニュー内の要素だけを巡るようにする */
+  optionOverlayEl.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      closeOption();
+      return;
+    }
+    if (e.key !== "Tab") return;
+    var focusables = [bgmSliderEl, sfxSliderEl, $("optionCloseBtn")];
+    var index = focusables.indexOf(document.activeElement);
+    e.preventDefault();
+    if (e.shiftKey) {
+      focusables[index <= 0 ? focusables.length - 1 : index - 1].focus();
+    } else {
+      focusables[index === focusables.length - 1 ? 0 : index + 1].focus();
+    }
+  });
+  syncOptionUi();   // 保存されていた音量をスライダーに反映しておく
+
+  /* ================= ドット絵描画 ================= */
+  var cv = $("scene"), ctx = cv.getContext("2d");
+  var W = 240, H = 198;
+  ctx.imageSmoothingEnabled = false;
+
+  var bubbles = [];
+  for (var bi = 0; bi < 26; bi++) {
+    bubbles.push({ x: Math.random() * W, y: Math.random() * H, r: 1 + Math.random() * 2.2, sp: 6 + Math.random() * 12, wob: Math.random() * 6.28 });
+  }
+  var fishes = [];
+  for (var fi = 0; fi < 5; fi++) {
+    fishes.push({ x: Math.random() * W, y: 18 + Math.random() * 70, sp: 7 + Math.random() * 9, dir: fi % 2 ? 1 : -1, ph: Math.random() * 6.28 });
+  }
+
+  function px(x, y, w, h, c) { ctx.fillStyle = c; ctx.fillRect(Math.round(x), Math.round(y), Math.ceil(w), Math.ceil(h)); }
+
+  function inTri(x, y, ax, ay, bx, by, cx, cy) {
+    var d = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy);
+    var a = ((by - cy) * (x - cx) + (cx - bx) * (y - cy)) / d;
+    var b = ((cy - ay) * (x - cx) + (ax - cx) * (y - cy)) / d;
+    var c = 1 - a - b;
+    return a >= 0 && b >= 0 && c >= 0;
+  }
+  function fillTri(ax, ay, bx, by, cx, cy, color, edge) {
+    var x0 = Math.floor(Math.min(ax, bx, cx)), x1 = Math.ceil(Math.max(ax, bx, cx));
+    var y0 = Math.floor(Math.min(ay, by, cy)), y1 = Math.ceil(Math.max(ay, by, cy));
+    for (var y = y0; y <= y1; y++) for (var x = x0; x <= x1; x++) {
+      if (inTri(x + .5, y + .5, ax, ay, bx, by, cx, cy)) {
+        var isEdge = edge && (!inTri(x + .5, y - .5, ax, ay, bx, by, cx, cy) ||
+                              !inTri(x + .5, y + 1.5, ax, ay, bx, by, cx, cy) ||
+                              !inTri(x - .5, y + .5, ax, ay, bx, by, cx, cy) ||
+                              !inTri(x + 1.5, y + .5, ax, ay, bx, by, cx, cy));
+        px(x, y, 1, 1, isEdge ? edge : color);
+      }
+    }
+  }
+  function fillEllipse(cx, cy, rx, ry, colorFn, edgeColor) {
+    for (var y = Math.floor(cy - ry); y <= cy + ry; y++) {
+      for (var x = Math.floor(cx - rx); x <= cx + rx; x++) {
+        var nx = (x + .5 - cx) / rx, ny = (y + .5 - cy) / ry;
+        var d = nx * nx + ny * ny;
+        if (d <= 1) px(x, y, 1, 1, (edgeColor && d > 0.86) ? edgeColor : colorFn(nx, ny, x, y));
+      }
+    }
+  }
+
+  /* --- マンボウ（左向き） local座標: 体中心(0,0) 半径26x24 --- */
+  function drawManbou(cx, cy, s, t, dead, gulp) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(s, s);
+    if (state.manbou.spin) ctx.rotate(state.manbou.spin);
+    var flap = Math.sin(t * 7) * 3.2;
+    /* 体の色は濃く・はっきりさせて、ほぼ不透明でくっきり見える
+       ようにする（描画自体の不透明度は元々最大で、薄く見えたのは
+       海の色に近い淡い配色のため）。
+       フィーバー中は体とヒレが虹色に移り変わる：色相が時間で
+       巡回し、体の左右でも少しずらして虹の帯が流れて見える。
+       輪郭・目・口・ほっぺは従来の色のまま残す。
+       動きを減らす設定では色相を固定して静かな虹色にする */
+    var feverRainbow = state.fever && !dead;
+    var hueBase = reducedMotion ? 0 : t * 150;
+    function rainbow(shift, light) {
+      var hue = ((hueBase + shift) % 360 + 360) % 360;
+      return "hsl(" + hue.toFixed(0) + ", 78%, " + light + "%)";
+    }
+    var OUT = "#0f2f42";
+    var FIN = feverRainbow ? rainbow(45, 56) : "#6b97a3";
+    var FIN_D = feverRainbow ? rainbow(45, 43) : "#4d7d8c";
+    // 背ビレ・尻ビレ（体の後ろ側・右寄り）
+    fillTri(6, -17, 23, -37 + flap * .6, 25, -12, FIN, OUT);
+    fillTri(6, 17, 23, 37 - flap * .6, 25, 12, FIN, OUT);
+    // 尾（クラバス・波打つ後縁）
+    for (var i = 0; i < 7; i++) {
+      var ty = -15 + i * 5;
+      px(23, ty, 4 + (i % 2), 4, i % 2 ? FIN_D : FIN);
+    }
+    // 体（フィーバー中は虹色、それ以外は濃いめの通常色）
+    fillEllipse(0, 0, 26, 24, function (nx, ny, x, y) {
+      var hash = ((x * 37 + y * 91) % 23 + 23) % 23;
+      if (feverRainbow) {
+        var shift = (nx + 1) * 38;   // 左右で色相をずらして虹の帯にする
+        var light = ny < -0.35 ? 57 : (ny > 0.45 ? 79 : 67);
+        if (hash === 0 && ny < 0.4) light = 45;            // 斑点
+        if (hash === 7 && ny < 0.1) light = 74;
+        return rainbow(shift, light);
+      }
+      var base = ny < -0.35 ? "#6f8f9a" : (ny > 0.45 ? "#e3d9b8" : "#a3bab2");
+      if (hash === 0 && ny < 0.4) base = "#6d8f99";       // 斑点
+      if (hash === 7 && ny < 0.1) base = "#93acae";
+      return base;
+    }, OUT);
+    // エラの線
+    for (var gy = -9; gy <= 9; gy += 2) px(-9 - Math.round(Math.cos(gy / 9 * 1.4) * 2), gy, 1.4, 1.4, feverRainbow ? rainbow(20, 38) : "#4a6d7a");
+    // 胸ビレ（パタパタ）
+    fillEllipse(3, 8 + flap * .55, 7.5, 4.2, function () { return FIN_D; }, OUT);
+    // ほっぺ・口（飲み込み中は大きく開く）
+    px(-19, 4, 5, 3, "#ee8f86");
+    if (gulp) {
+      fillEllipse(-24, 2, 4.6, 4.2, function () { return "#5d2430"; }, OUT);
+      px(-25.5, 4.2, 3.4, 1.8, "#c97b74");
+    } else {
+      px(-26, 1, 4, 2, OUT);
+      px(-25, 3, 3, 1.4, "#c97b74");
+    }
+    // 目
+    if (dead) {
+      ctx.strokeStyle = OUT; ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-19, -9); ctx.lineTo(-13, -3);
+      ctx.moveTo(-13, -9); ctx.lineTo(-19, -3);
+      ctx.stroke();
+    } else {
+      fillEllipse(-16, -6, 3.6, 3.6, function () { return "#ffffff"; }, OUT);
+      fillEllipse(-16.6, -6, 2, 2, function () { return "#0c2231"; }, null);
+      px(-17.4, -7.4, 1.2, 1.2, "#ffffff");
+    }
+    ctx.restore();
+  }
+
+  /* --- シャチ（左向き） local座標: 体中心(0,0) 全長約104。
+         体のうねりやヒレの揺れは付けず、形は常に固定する
+         （巨大化すると輪郭が左右にブレて見えるため）。
+         位置も整数ピクセルに丸めて、全体が小刻みに
+         震えないようにする。上下に少し漂う動きは
+         呼び出し側で cy に足す（それだけは残す）。 --- */
+  function drawOrca(cx, cy, s) {
+    ctx.save();
+    ctx.translate(Math.round(cx), Math.round(cy));
+    ctx.scale(s, s);
+    var OUT = "#0b1c28", BLACK = "#1b2f3f", WHITE = "#f4f7f5", GREY = "#5d7d8c";
+    // 尾ビレ
+    fillTri(38, -3, 56, -16, 52, 0, BLACK, OUT);
+    fillTri(38, 3, 56, 16, 52, 0, BLACK, OUT);
+    // 背ビレ
+    fillTri(2, -13, 14, -34, 22, -12, BLACK, OUT);
+    // 体（頭=左が丸く、尾=右へ細る）。
+    // 頭側は楕円の断面にして鼻先が平らに切れないようにする
+    // （旧式は鼻先の太さが残って頭が切れて見えた）。
+    for (var x = -50; x <= 46; x++) {
+      var u = (x + 50) / 96;                       // 0:頭 → 1:尾
+      var half;
+      if (u < 0.42) {
+        var hu = (0.42 - u) / 0.42;
+        half = 17 * Math.sqrt(Math.max(0, 1 - hu * hu));
+      } else {
+        half = 17 * (1 - 0.75 * Math.pow((u - 0.42) / 0.58, 1.6));
+      }
+      half = Math.max(half, 0.8);
+      for (var y = -Math.ceil(half); y <= half; y++) {
+        var ny = half ? y / half : 0;
+        var c;
+        if (Math.abs(ny) > 0.86) c = OUT;
+        else if (ny > 0.28 + Math.max(0, 0.35 - u) * 0.9) c = WHITE;   // 白い腹・あご
+        else if (u > 0.42 && u < 0.72 && ny < -0.35) c = GREY;          // サドル
+        else c = BLACK;
+        px(x, y, 1.15, 1.15, c);
+      }
+    }
+    // 胸ビレ
+    fillTri(-26, 10, -8, 24, -6, 9, BLACK, OUT);
+    // 目の後ろの白斑
+    fillEllipse(-30, -6, 7.5, 3.4, function () { return WHITE; }, null);
+    // 目・口・歯
+    px(-40, -2, 3, 3, "#000000");
+    px(-39.4, -1.6, 1.2, 1.2, "#ffffff");
+    for (var tx = -44; tx <= -30; tx += 4) {
+      fillTri(tx, 6, tx + 3.4, 6, tx + 1.7, 10.2, WHITE, null);
+    }
+    ctx.restore();
+  }
+
+  /* --- 強い海流：渦巻く潮の流れ（中心 cx,cy）。
+         scale は渦の倍率。失敗時は巨大化して画面いっぱいに広がる。 --- */
+  function drawCurrent(cx, cy, t, alpha, scale) {
+    scale = scale || 1;
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+    // 左へ流れる潮の筋（渦が大きいほど長く。速さは一定）
+    for (var i = 0; i < 7; i++) {
+      var sy = 26 + i * 22;
+      var sx = ((i * 67 - t * 95) % 340 + 340) % 340 - 60;   // 流れる速さは大きさによらず一定
+      ctx.globalAlpha = Math.max(0, Math.min(1, alpha)) * 0.55;
+      px(sx, sy, 30 * scale, 3, "#bdeaff");
+      px(sx + 38 * scale, sy + 6, 18 * scale, 2.4, "#8fd8f2");
+    }
+    // 渦（回転する螺旋の泡・しぶき）。巨大化したら螺旋を2本にして
+    // 隙間なく渦巻いて見せる。
+    ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+    var arms = scale > 1.15 ? [0, Math.PI] : [0];
+    var spinSpeed = 2.8;   // 回る速さは発生時と同じまま。失敗時は大きさだけ巨大化する
+    arms.forEach(function (armOff) {
+      for (var a = 0; a < Math.PI * 5.2; a += 0.16 / scale) {
+        var r = (3 + a * 3.1) * scale;
+        var ang = a + armOff - t * spinSpeed;
+        var x = cx + Math.cos(ang) * r;
+        var y = cy + Math.sin(ang) * r * 0.8;
+        var sz = Math.max(1.6, (4.4 - a * 0.14) * (0.65 + scale * 0.45));
+        var c = (Math.floor(a * 2.2) % 3 === 0) ? "#ffffff"
+              : (Math.floor(a * 2.2) % 3 === 1) ? "#bdeaff" : "#5fc3e8";
+        px(x - sz / 2, y - sz / 2, sz, sz, c);
+      }
+    });
+    // 渦の中心の泡
+    px(cx - 3 * scale, cy - 3 * scale, 6 * scale, 6 * scale, "#ffffff");
+    px(cx + 5 * scale, cy + 3 * scale, 4 * scale, 4 * scale, "#dff6ff");
+    px(cx - 9 * scale, cy + 4 * scale, 4 * scale, 4 * scale, "#bdeaff");
+    ctx.restore();
+  }
+
+  /* --- 釣り針：上から垂れる糸・針・餌（餌の位置 x,y）。 --- */
+  function drawHook(x, y, t, hideLine) {
+    // 糸
+    if (!hideLine) for (var ly = -2; ly < y - 16; ly += 4) px(x - 1, ly, 2, 3, "#e8f4f8");
+    // 針（軸と返しのJ字）
+    var STEEL = "#cfd8dc", STEEL_D = "#7d929c";
+    px(x - 1.5, y - 18, 3, 20, STEEL);
+    px(x - 1.5, y + 2, 3, 4, STEEL);
+    px(x - 5, y + 5, 5, 3, STEEL);
+    px(x - 8, y + 2, 3.4, 5, STEEL);
+    px(x - 8, y - 3, 3.4, 5, STEEL_D);          // 針先
+    px(x - 5.5, y - 4, 3, 2.4, STEEL_D);        // 返し
+    px(x - 3, y - 20, 6, 3, STEEL_D);           // 糸の結び目
+    // 餌（ピンクの虫。針に巻きつくようにうねる）
+    var wig = Math.sin(t * 6) * 1.6;
+    for (var i = 0; i < 7; i++) {
+      var wx = x - 9 + i * 3 + Math.sin(t * 6 + i * 1.1) * 1.2;
+      var wy = y - 8 + Math.sin(i * 1.25) * 5 + (i > 4 ? (i - 4) * 3.4 : 0) + wig * 0.4;
+      px(wx, wy, 4.6, 4.6, i % 2 ? "#f28bb4" : "#e56b9a");
+      px(wx + 1, wy + 1, 1.6, 1.6, "#ffd3e4");
+    }
+    px(x + 10, y - 4 + wig * 0.4, 2, 2, "#173a4d");  // 餌の目
+    // 餌のきらめき
+    if (Math.sin(t * 3.2) > 0.35) {
+      px(x + 14, y - 14, 2.4, 8, "#ffd166");
+      px(x + 11.2, y - 11.2, 8, 2.4, "#ffd166");
+    }
+  }
+
+  /* --- 釣りイベント失敗時：飲み込むのは釣り針と餌だけ。
+         釣竿は引き込まず、糸は画面の上へ張ったままになり、
+         その糸に引かれてマンボウがゆっくり釣り上げられていく。 --- */
+  var HOOK_BITE_P = 0.48;       // 餌に食いついて針を飲み込むまでの秒数
+  var HOOK_LIFT_P = 0.95;       // 飲み込んでから釣り上げられ始めるまでの秒数
+  function drawTautLine(mouthX, mouthY, t) {
+    // 口から画面の上へ張る糸（わずかに震える）
+    for (var ly = -2; ly < mouthY; ly += 4) {
+      var sway = Math.sin(t * 9 + ly * 0.08) * 0.7 * (ly / Math.max(1, mouthY));
+      px(mouthX + sway - 1, ly, 2, 3, "#e8f4f8");
+    }
+  }
+
+  /* --- 寄生虫：マンボウの体にくっつく虫（体の中心 cx,cy・倍率 s） --- */
+  /* 発生時に見える寄生虫は少なめ（3匹）。失敗時（lunge）だけ
+     PARASITE_EXTRA が増えて悪化して見える。 */
+  var PARASITE_SPOTS = [
+    [-13, -13], [9, -12], [15, 12]
+  ];
+  var PARASITE_EXTRA = [[-20, -8], [12, 4], [-2, 17], [19, 8]];
+  function drawParasites(cx, cy, s, t, hz) {
+    var spots = PARASITE_SPOTS.slice();
+    if (hz.mode === "lunge") {
+      var extra = Math.min(PARASITE_EXTRA.length, Math.floor(hz.progress * 3) + 1);
+      spots = spots.concat(PARASITE_EXTRA.slice(0, extra));
+    }
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, Math.min(1, hz.alpha));
+    spots.forEach(function (spot, i) {
+      var driftX = 0, driftY = 0;
+      if (hz.mode === "leave") {           // 剥がれて漂い去る
+        driftX = hz.progress * (26 + (i % 4) * 9);
+        driftY = hz.progress * hz.progress * 46 - hz.progress * 8;
+      }
+      var bx = cx + spot[0] * s + driftX + Math.sin(t * 7 + i * 1.7) * 0.9;
+      var by = cy + spot[1] * s + driftY + Math.cos(t * 6 + i * 2.3) * 0.9;
+      var bs = Math.max(0.75, s);
+      // 脚
+      px(bx - 5 * bs, by - 3 * bs, 3 * bs, 1.6 * bs, "#4d1420");
+      px(bx + 2.4 * bs, by - 3 * bs, 3 * bs, 1.6 * bs, "#4d1420");
+      px(bx - 5 * bs, by + 1.6 * bs, 3 * bs, 1.6 * bs, "#4d1420");
+      px(bx + 2.4 * bs, by + 1.6 * bs, 3 * bs, 1.6 * bs, "#4d1420");
+      // 体
+      fillEllipse(bx, by, 3.6 * bs, 2.7 * bs, function () { return "#8a2f3a"; }, "#4d1420");
+      px(bx - 1.4 * bs, by - 1.2 * bs, 1.7 * bs, 1.7 * bs, "#c65b6a");
+    });
+    ctx.restore();
+  }
+
+  /* --- 大きな船：画面上部の船底とスクリュー（オフセット ox,oy）。
+         propScale はスクリューの倍率。失敗演出では船が進むにつれて
+         巨大なスクリューが出現する（通常時は1）。 --- */
+  function drawShip(ox, oy, t, propScale) {
+    propScale = propScale || 1;
+    var HULL = "#33424f", HULL_D = "#1d2a34", RED = "#a83a3a";
+    // 船体（右端の外まで続く）
+    px(112 + ox, -8 + oy, 150, 32, HULL);
+    fillTri(112 + ox, -8 + oy, 112 + ox, 24 + oy, 76 + ox, 8 + oy, HULL, HULL_D);  // 船首
+    // 船底の赤い塗装とキール
+    px(106 + ox, 17 + oy, 156, 8, RED);
+    fillTri(106 + ox, 17 + oy, 106 + ox, 25 + oy, 84 + ox, 17 + oy, RED, null);
+    px(100 + ox, 25 + oy, 162, 4, HULL_D);
+    // 舷窓
+    [132, 156, 180, 204, 228].forEach(function (wx) {
+      fillEllipse(wx + ox, 6 + oy, 3.4, 3.4, function () { return "#ffe9a8"; }, HULL_D);
+    });
+    // 舵
+    px(220 + ox, 28 + oy, 6, 24, "#26363f");
+    px(220 + ox, 28 + oy, 6, 3, HULL_D);
+    // スクリューの軸と羽根（回転）。propScale で羽根の半径・太さ・
+    // ハブがまとめて大きくなり、巨大スクリューになる。
+    var shaftW = 4 + (propScale - 1) * 3;
+    px(198 + ox - shaftW / 2, 26 + oy, shaftW, 20, "#6b7d88");
+    var hubX = 198 + ox, hubY = 48 + oy;
+    var bladeSize = 5 + (propScale - 1) * 3.4;
+    for (var b = 0; b < 3; b++) {
+      var ang = t * (9 + (propScale - 1) * 3) + b * 2.094;
+      for (var d = 4; d <= 15; d += 3.4) {
+        var dd = d * propScale;
+        px(hubX + Math.cos(ang) * dd - bladeSize / 2,
+           hubY + Math.sin(ang) * dd - bladeSize / 2,
+           bladeSize, bladeSize, "#c9a24b");
+      }
+    }
+    var hubSize = 6 + (propScale - 1) * 4;
+    px(hubX - hubSize / 2, hubY - hubSize / 2, hubSize, hubSize, "#8a6d2f");
+    // スクリューの泡・引き波
+    for (var i = 0; i < 6; i++) {
+      var fx = hubX + 12 * propScale + ((t * 55 + i * 17) % 52);
+      var fy = hubY - 8 * propScale + Math.sin(t * 5 + i * 2.1) * 7 * propScale;
+      px(fx, fy, 3, 3, "rgba(255,255,255,.8)");
+    }
+  }
+
+  /* --- 迷子：見知らぬ海域。暗い海に知らない岩・サンゴと「？」が浮かぶ。
+         alpha は暗さの強さ。成功時（leave）は明るさが戻り、左の明るい方へ
+         帰れる。失敗時（lunge）は暗さが深まっていく。 --- */
+  var QUESTION_MARK = [
+    ".XXX.", "X...X", "....X", "...X.", "..X..", ".....", "..X.."
+  ];
+  function drawQuestion(x, y, s, color) {
+    QUESTION_MARK.forEach(function (row, ry) {
+      for (var rx = 0; rx < row.length; rx++) {
+        if (row.charAt(rx) === "X") px(x + rx * s, y + ry * s, s, s, color);
+      }
+    });
+  }
+  function drawLostSea(t, hz) {
+    var dark = Math.max(0, Math.min(1, hz.alpha));
+    if (hz.mode === "lunge") dark = Math.min(1, dark + hz.progress * 0.22);
+    ctx.save();
+    // 暗い海（背景だけを落としてマンボウは見えるままにする）
+    ctx.fillStyle = "rgba(2, 14, 32, " + (0.52 * dark).toFixed(3) + ")";
+    ctx.fillRect(-6, -6, W + 12, H + 12);
+    ctx.globalAlpha = dark;
+    // 見慣れない岩（右側にそびえる暗い岩山）
+    fillTri(150, 182, 188, 62, 226, 182, "#22384a", "#101f2e");
+    fillTri(196, 182, 224, 96, 248, 182, "#1a2e40", "#101f2e");
+    fillTri(118, 182, 142, 122, 170, 182, "#27435a", "#101f2e");
+    px(180, 96, 5, 5, "#314e66"); px(204, 132, 6, 5, "#314e66"); px(136, 148, 5, 4, "#314e66");
+    // 見慣れないサンゴ（紫・青緑の枝）
+    [[160, "#8a6fc9"], [216, "#4fa8a0"], [132, "#b06fa8"]].forEach(function (coral, ci) {
+      var cx = coral[0], c = coral[1];
+      px(cx, 156, 4, 24, c);
+      px(cx - 9, 164, 4, 14, c); px(cx - 9, 164, 9, 4, c);
+      px(cx + 9, 160, 4, 18, c); px(cx + 2, 160, 10, 4, c);
+      px(cx - 2, 150, 4, 7, c);
+      px(cx - 10, 160, 4, 4, "#e8dff6"); px(cx + 10, 156, 4, 4, "#e8dff6");
+      px(cx - 1, 146 + Math.sin(t * 2 + ci * 2) * 1.5, 3, 3, "#e8dff6");
+    });
+    // 浮かぶ「？」
+    drawQuestion(168, 34 + Math.sin(t * 1.9) * 3, 2.6, "#ffd166");
+    drawQuestion(208, 78 + Math.sin(t * 1.9 + 2.1) * 3, 2.1, "#bdeaff");
+    drawQuestion(140, 66 + Math.sin(t * 1.9 + 4.2) * 3, 1.8, "#f2a7c3");
+    ctx.globalAlpha = 1;
+    // 成功時：左の明るい方から光が戻ってくる
+    if (hz.mode === "leave") {
+      var glow = ctx.createRadialGradient(6, 92, 4, 6, 92, 130);
+      glow.addColorStop(0, "rgba(255, 243, 190, " + (0.5 * (1 - dark)).toFixed(3) + ")");
+      glow.addColorStop(1, "rgba(255, 243, 190, 0)");
+      ctx.fillStyle = glow;
+      ctx.fillRect(-6, -6, W + 12, H + 12);
+    }
+    ctx.restore();
+  }
+
+  /* --- クラゲ？ビニール？：クラゲ（上）とビニール袋（下）が並んで漂う。
+         hz.x は左からの登場オフセット。成功時（leave）はクラゲが
+         食べられて縮み、袋は漂い去る。失敗時（lunge）は逆になる。 --- */
+  function drawJellyfish(x, y, s, t) {
+    var OUT = "#7a3d63", BODY = "#f2a7c3", BODY_D = "#e07ba6", LIGHT = "#ffd3e4";
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(s, s);
+    var pulse = Math.sin(t * 3.4) * 1.6;
+    // 触手（うねる脚）
+    for (var i = -2; i <= 2; i++) {
+      for (var j = 0; j < 6; j++) {
+        px(i * 5 + Math.sin(t * 3.4 + j * 0.9 + i) * 2 - 1.4, 8 + j * 4.4, 2.8, 4, j % 2 ? BODY_D : BODY);
+      }
+    }
+    // 口腕（中央のフリル）
+    for (var k = 0; k < 5; k++) {
+      px(-4 + Math.sin(t * 4 + k * 1.3) * 2.4, 7 + k * 4.6, 8, 3.4, k % 2 ? LIGHT : BODY);
+    }
+    // 傘
+    fillEllipse(0, pulse * 0.4, 15, 11.5, function (nx, ny) {
+      if (ny > 0.45) return BODY_D;
+      if (ny < -0.45 && nx < -0.2) return LIGHT;
+      return BODY;
+    }, OUT);
+    px(-15, 5 + pulse * 0.4, 30, 3.4, BODY_D);          // 傘の縁
+    px(-8, -6 + pulse * 0.4, 3.4, 3.4, LIGHT);          // 斑点
+    px(4, -3 + pulse * 0.4, 3, 3, LIGHT);
+    px(-2, 1 + pulse * 0.4, 2.6, 2.6, "#ffffff");
+    ctx.restore();
+  }
+  /* コンビニのレジ袋：白っぽい半透明で、両側に取っ手が立ち上がり、
+     口の中央が少し沈んだ四角い袋。左右のマチ（折り目）と
+     底の折り返しでレジ袋らしく見せる。漂い方（回転・上下動）と
+     成功・失敗時の動きは drawJellyPair 側のまま変えない。 */
+  function drawPlasticBag(x, y, s, t) {
+    var OUT = "#52798c", BODY = "rgba(238, 247, 249, .90)",
+        SHADE = "rgba(171, 201, 215, .92)", DEEP = "rgba(118, 158, 176, .95)",
+        LIGHT = "rgba(255, 255, 255, .95)";
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(s, s);
+    ctx.rotate(Math.sin(t * 1.7) * 0.09);
+    // 漂う時に袋の下側だけ少し遅れて揺れる
+    var sway = Math.sin(t * 2.3) * 1.1;
+    function bodyCenter(py) {
+      return py <= -8 ? 0 : sway * Math.min(1, (py + 8) / 25);
+    }
+    // 袋の内側かどうか（取っ手2つ＋口が沈んだ四角い体）
+    function inside(bx, py) {
+      // 取っ手：両側に立ち上がる輪（内側の穴を空ける）
+      for (var h = -1; h <= 1; h += 2) {
+        var dx = Math.abs(bx - h * 10);
+        if (py >= -19 && py <= -7 && dx <= 5 &&
+            !(py === -19 && dx > 3) && !(py === -18 && dx > 4) &&
+            !(dx <= 2 && py >= -15 && py <= -8)) return true;
+      }
+      // 体：上辺は中央が沈み、横は少し膨らんで底は平ら
+      if (py < -8 || py > 17) return false;
+      var relX = bx - bodyCenter(py);
+      var topY = -8 + Math.max(0, 3 - Math.abs(relX) / 3);
+      if (py < topY) return false;
+      var halfW = 15 + 1.6 * Math.sin((py + 8) / 25 * Math.PI);
+      if (py === 16) halfW = 14.6;
+      if (py === 17) halfW = 13.8;
+      return Math.abs(relX) <= halfW;
+    }
+    for (var py = -19; py <= 17; py++) {
+      for (var bx = -17; bx <= 17; bx++) {
+        if (!inside(bx, py)) continue;
+        var relX = bx - bodyCenter(py);
+        var color = BODY;
+        // 右側と底は影、左寄りは光沢で半透明の薄さを出す
+        if (relX > 9 || py > 13) color = SHADE;
+        if (relX >= -7 && relX <= -5 && py >= -2 && py <= 10) color = LIGHT;
+        // 口の内側の影（沈んだ上辺のすぐ下）
+        if (py >= -5 && py <= -4 && Math.abs(relX) < 8) color = SHADE;
+        // 左右のマチの折り目
+        if (Math.abs(Math.abs(relX) - 11.5) < 0.8 && py >= -4 && py <= 13) color = DEEP;
+        // 底の折り返し（マチから底角へ斜めに入る線）
+        if (py >= 13 && Math.abs(Math.abs(relX) - (11.5 + (py - 13) * 0.9)) < 0.8) color = DEEP;
+        // しわ（斜め1本と縦1本。交差させると封筒に見えるので交差させない）
+        if (py === Math.round(relX * 0.4) + 8 && relX > -9 && relX < 1) color = SHADE;
+        if (Math.round(relX) === 4 && py >= 0 && py <= 9) color = SHADE;
+        // 輪郭（取っ手の穴の縁も含む）
+        if (!inside(bx - 1, py) || !inside(bx + 1, py) ||
+            !inside(bx, py - 1) || !inside(bx, py + 1)) color = OUT;
+        px(bx, py, 1, 1, color);
+      }
+    }
+    ctx.restore();
+  }
+  function drawJellyPair(t, hz) {
+    var bob = Math.sin(t * 2.2) * 3;
+    var jellyX = 46 + hz.x, jellyY = 64 + bob;
+    var bagX = 46 + hz.x, bagY = 124 - bob;
+    var jellyS = 1, bagS = 1, jellyA = 1, bagA = 1;
+    if (hz.mode === "leave") {
+      // 成功：クラゲが食べられて縮み、ビニール袋は下へ漂い去る
+      jellyS = Math.max(0, 1 - Math.max(0, hz.progress - 0.35) * 1.9);
+      bagX -= hz.progress * 34; bagY += hz.progress * 26;
+      bagA = Math.max(0, 1 - hz.progress * 0.85);
+    } else if (hz.mode === "lunge") {
+      // 失敗：ビニール袋が食べられて縮み、クラゲは上へ漂い去る
+      bagS = Math.max(0, 1 - Math.max(0, hz.progress - 0.35) * 1.9);
+      jellyX -= hz.progress * 30; jellyY -= hz.progress * 30;
+      jellyA = Math.max(0, 1 - hz.progress * 0.85);
+    }
+    ctx.save();
+    if (jellyS > 0.02) { ctx.globalAlpha = jellyA; drawJellyfish(jellyX, jellyY, jellyS, t); }
+    if (bagS > 0.02) { ctx.globalAlpha = bagA; drawPlasticBag(bagX, bagY, bagS, t); }
+    ctx.restore();
+  }
+
+  /* --- 赤潮：右から赤く濁った海が広がってくる。
+         hz.x が赤い海の左端（境目）、hz.alpha が濃さ。
+         layer "back" はマンボウの後ろの赤い海、
+         "front" はマンボウの上に重なる薄い赤い濁り。
+         成功時（leave）は境目が右へ退いて晴れ、
+         失敗時（lunge）は境目が左へ進んで画面いっぱいになる。 --- */
+  function redTideEdgeX(hz, y, t) {
+    return hz.x + Math.sin(y * 0.075 + t * 1.7) * 7 + Math.sin(y * 0.021 - t * 0.9) * 5;
+  }
+  function drawRedTide(t, hz, layer) {
+    var a = Math.max(0, Math.min(1, hz.alpha));
+    if (a <= 0) return;
+    var y, edge;
+    if (layer === "front") {
+      // マンボウの上に薄く重なる濁り（赤い海の中にいる感じ）
+      for (y = -6; y < H + 6; y += 8) {
+        edge = redTideEdgeX(hz, y, t);
+        ctx.fillStyle = "rgba(190,40,40," + (a * 0.2).toFixed(3) + ")";
+        ctx.fillRect(edge, y, W + 6 - edge, 8);
+      }
+      return;
+    }
+    // 赤い海（境目から右ほど濃くなる3層）
+    for (y = -6; y < H + 6; y += 8) {
+      edge = redTideEdgeX(hz, y, t);
+      ctx.fillStyle = "rgba(198,52,48," + (a * 0.5).toFixed(3) + ")";
+      ctx.fillRect(edge, y, W + 6 - edge, 8);
+      ctx.fillStyle = "rgba(165,30,38," + (a * 0.42).toFixed(3) + ")";
+      ctx.fillRect(edge + 44, y, W + 6 - edge - 44, 8);
+      ctx.fillStyle = "rgba(120,18,30," + (a * 0.42).toFixed(3) + ")";
+      ctx.fillRect(edge + 94, y, W + 6 - edge - 94, 8);
+      // 境目の泡立った縁
+      ctx.globalAlpha = a * 0.85;
+      px(edge - 1.5, y + ((y * 7) % 5), 3, 3, "#ff9a7a");
+      ctx.globalAlpha = 1;
+    }
+    // 濃い赤の雲みたいな濁り
+    ctx.save();
+    ctx.globalAlpha = a;
+    [[58, 44, 36, 15], [112, 84, 42, 18], [70, 142, 38, 16], [128, 160, 34, 14]].forEach(function (c, i) {
+      var cx = hz.x + c[0] + Math.sin(t * 0.6 + i * 1.9) * 4;
+      if (cx + c[2] < 0 || cx - c[2] > W) return;
+      fillEllipse(cx, c[1], c[2], c[3], function () { return "rgba(122,20,32,.34)"; }, null);
+    });
+    // プランクトンの粒（赤い海の中で漂う）
+    for (var i = 0; i < 72; i++) {
+      var dx = hz.x + 6 + ((i * 53) % 168) + Math.sin(t * 0.8 + i * 1.3) * 3;
+      var dy = 4 + ((i * 37) % 188) + Math.cos(t * 0.6 + i * 2.1) * 2;
+      if (dx < redTideEdgeX(hz, dy, t) + 2 || dx > W) continue;
+      var sz = 1.8 + (i % 3) * 0.9;
+      px(dx, dy, sz, sz, i % 3 === 0 ? "#ffb59a" : (i % 3 === 1 ? "#ff8a70" : "#e5484d"));
+    }
+    // 赤い海で力尽きた小魚（お腹を上にして漂う）
+    [[76, 62], [126, 128]].forEach(function (f, i) {
+      var fx = hz.x + f[0] + Math.sin(t * 0.7 + i * 2.4) * 3;
+      var fy = f[1] + Math.sin(t * 1.1 + i * 1.7) * 2.4;
+      if (fx < 8 || fx > W - 8) return;
+      fillEllipse(fx, fy, 8, 3.4, function (nx, ny) { return ny < 0 ? "#e8dcc4" : "#9aa5a0"; }, "#5d4a42");
+      fillTri(fx + 7, fy, fx + 12, fy - 3.4, fx + 12, fy + 3.4, "#9aa5a0", "#5d4a42");
+      px(fx - 5.6, fy - 1, 1.8, 1.8, "#5d2430");
+    });
+    ctx.restore();
+  }
+
+  /* --- 漁網：菱形の網目をドットで描く。
+         inside(x,y) が true の範囲だけに、隙間なく均一に網目を描く。 --- */
+  function drawNetMesh(inside, alpha) {
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+    var spacing = 15;
+    for (var dir = -1; dir <= 1; dir += 2) {
+      for (var c = -H; c < W + H; c += spacing) {
+        for (var x = -8; x < W + 8; x += 2.2) {
+          var y = dir > 0 ? x - c : c - x;
+          if (y < -8 || y > H + 8) continue;
+          if (!inside(x, y)) continue;
+          px(x - 0.85, y - 0.85, 1.7, 1.7, "#dcead8");
+        }
+      }
+    }
+    ctx.restore();
+  }
+  /* 漁網（壁の形）：マンボウのお尻側（右側）から迫ってくる大きな網。
+     網目は全体に均一に張っていて、真ん中に隙間はない。
+     成功時は網全体が右斜め上に引き上げられていく
+     （hz.tilt で上が先行して傾く）。
+     hz.x が網の中心、hz.y が上下のずれ（登場時は右から入ってくる）。 */
+  function drawNetWall(t, hz) {
+    var cx = hz.x, yOff = hz.y;
+    var top = 8 + yOff, bottom = 184 + yOff;
+    var sway = Math.sin(t * 1.4) * 2.2;
+    var tilt = hz.tilt || 0;
+    var a = Math.max(0, Math.min(1, hz.alpha));
+    if (a <= 0) return;
+    /* 高さ y での横ずれ。成功時（tilt が負）は上ほど右へ寄り、
+       下が遅れて右斜めに引き上げられている感じになる。 */
+    function leanAt(y) {
+      return sway + Math.sin(y * 0.03 + t * 1.4) * 2 - tilt * (94 + yOff - y);
+    }
+    ctx.save();
+    ctx.globalAlpha = a;
+    // 網の内側の薄い影（傾きに合わせた平行四辺形）
+    ctx.fillStyle = "rgba(10,40,52,.16)";
+    ctx.beginPath();
+    ctx.moveTo(cx - 26 + leanAt(top), top);
+    ctx.lineTo(cx + 26 + leanAt(top), top);
+    ctx.lineTo(cx + 26 + leanAt(bottom), bottom);
+    ctx.lineTo(cx - 26 + leanAt(bottom), bottom);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+    drawNetMesh(function (x, y) {
+      var lean = leanAt(y);
+      return x >= cx - 26 + lean && x <= cx + 26 + lean && y >= top && y <= bottom;
+    }, a);
+    ctx.save();
+    ctx.globalAlpha = a;
+    // 上のロープと浮き
+    var topLean = leanAt(top);
+    px(cx - 28 + topLean, top - 3, 56, 3.4, "#8a6d4b");
+    for (var fx = -24; fx <= 24; fx += 12) {
+      fillEllipse(cx + fx + topLean, top - 4.6, 4.4, 3.6, function () { return "#f28c4b"; }, "#9c5522");
+      px(cx + fx + topLean - 2.4, top - 6.4, 2.4, 1.8, "#ffd9b0");
+    }
+    // 下のロープと重り
+    var bottomLean = leanAt(bottom);
+    px(cx - 28 + bottomLean, bottom, 56, 3.2, "#8a6d4b");
+    for (var sx2 = -24; sx2 <= 24; sx2 += 12) {
+      px(cx + sx2 + bottomLean - 2.2, bottom + 3, 4.4, 5, "#5d6b72");
+      px(cx + sx2 + bottomLean - 2.2, bottom + 3, 4.4, 1.6, "#8aa0a8");
+    }
+    // 両脇のロープ（傾きに沿って少しずつずらして描く）
+    for (var ry = top; ry < bottom; ry += 4) {
+      var sideLean = leanAt(ry);
+      px(cx - 28 + sideLean, ry, 3.2, 4.4, "#8a6d4b");
+      px(cx + 25 + sideLean, ry, 3.2, 4.4, "#8a6d4b");
+    }
+    ctx.restore();
+  }
+  /* 漁網（袋の形）：失敗時にマンボウを包んで引き上げる。
+     網目の中にマンボウが見え、ロープが上の一点に集まって
+     画面上部まで張る。 */
+  function drawNetBag(mbX, mbY, scale, t) {
+    var rx = 34 * scale + 9, ry = 42 * scale + 7;
+    var gatherY = mbY - ry - 34;
+    // 集まったロープと引き上げのロープ
+    ctx.strokeStyle = "#8a6d4b"; ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(mbX - rx * 0.72, mbY - ry * 0.66); ctx.lineTo(mbX, gatherY);
+    ctx.moveTo(mbX + rx * 0.72, mbY - ry * 0.66); ctx.lineTo(mbX, gatherY);
+    ctx.moveTo(mbX - rx * 0.3, mbY - ry * 0.95); ctx.lineTo(mbX, gatherY);
+    ctx.moveTo(mbX + rx * 0.3, mbY - ry * 0.95); ctx.lineTo(mbX, gatherY);
+    ctx.moveTo(mbX, gatherY); ctx.lineTo(mbX, -6);
+    ctx.stroke();
+    px(mbX - 3.4, gatherY - 3.4, 6.8, 6.8, "#6e5638");   // 結び目
+    // 袋の内側の薄い影
+    fillEllipse(mbX, mbY, rx, ry, function () { return "rgba(230,242,238,.10)"; }, null);
+    drawNetMesh(function (x, y) {
+      var nx = (x - mbX) / rx, ny = (y - mbY) / ry;
+      return nx * nx + ny * ny <= 1;
+    }, 0.96);
+    // 袋の縁のロープ（点々と）
+    for (var i = 0; i < 28; i++) {
+      var ang = i / 28 * 6.283;
+      px(mbX + Math.cos(ang) * rx - 1.5, mbY + Math.sin(ang) * ry - 1.5, 3, 3, "#a5855c");
+    }
+  }
+  function netBagPhase(hz) {
+    return hz.kind === "net" && hz.mode === "lunge" && hz.progress > 0.55;
+  }
+
+  /* --- クラゲ（中心 cx,cy・倍率 s・不透明度 alpha）。
+         palette を渡すと色違いになる（省略時はイベントと同じピンク）。 --- */
+  var JELLY_PINK = { tent: "#e58bb8", tent2: "#f2a9cb", frill: "#f6c3da", frill2: "#efa8c8",
+                     top: "#f6c3da", mid: "#efa8c8", bot: "#d96ba4", edge: "#a84a7d", spot: "#f9d7e7" };
+  var JELLY_PURPLE = { tent: "#b18fd1", tent2: "#c9a8ff", frill: "#e2d4f7", frill2: "#cdb2ee",
+                       top: "#e6dbfa", mid: "#cdb2ee", bot: "#9d74bc", edge: "#6e4f96", spot: "#f4efff" };
+  var JELLY_BLUE = { tent: "#7dd8f2", tent2: "#a8e6f7", frill: "#d6f3fc", frill2: "#b5e6f5",
+                     top: "#dcf6fd", mid: "#a8dcf0", bot: "#5fb6d9", edge: "#2b7ea3", spot: "#ffffff" };
+  function drawModeJellyfish(cx, cy, s, t, alpha, palette) {
+    if (s <= 0.02 || alpha <= 0) return;
+    var pal = palette || JELLY_PINK;
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+    ctx.translate(cx, cy);
+    ctx.scale(s, s);
+    var pulse = 1 + Math.sin(t * 3.4) * 0.07;
+    // 触手（うねる）
+    for (var i = -2; i <= 2; i++) {
+      for (var d = 0; d < 22; d += 3) {
+        px(i * 5.4 + Math.sin(t * 3.2 + i * 1.3 + d * .28) * 2.2 - 1.2, 4 + d, 2.4, 3,
+           d % 6 ? pal.tent : pal.tent2);
+      }
+    }
+    // 口腕（中央のフリル）
+    for (var d2 = 0; d2 < 15; d2 += 3) {
+      px(Math.sin(t * 4 + d2 * .4) * 2.6 - 2.6, 4 + d2, 5.2, 3, d2 % 6 ? pal.frill : pal.frill2);
+    }
+    // 傘
+    fillEllipse(0, 0, 15 * pulse, 11.5, function (nx, ny) {
+      if (ny > 0.55) return pal.bot;
+      return ny < -0.35 ? pal.top : pal.mid;
+    }, pal.edge);
+    px(-15 * pulse, 2, 30 * pulse, 4.4, pal.bot);          // 傘の縁
+    px(-15 * pulse, 5.4, 30 * pulse, 2, pal.edge);
+    // 斑点・ハイライト
+    px(-8, -6, 3.4, 3.4, "#ffffff"); px(4, -8, 3, 3, pal.spot); px(8, -2, 2.6, 2.6, pal.spot);
+    ctx.restore();
+  }
+
+  /* ================= 特殊モードの見た目 =================
+     魚群／クラゲ／チンアナゴの3種類と、その弱い版
+     （魚群すこし＝魚10匹／クラゲ1匹／チンアナゴ1本）。
+     弱い版は同じ描画で数を減らすだけ。弱い版が強い版になると
+     追加分の生き物だけが少しずつ入ってきて強い版に繋がる
+     （もともといた生き物はそのまま）。通常モードに戻ると
+     （弱い版・強い版どちらでも）、生き物が少しずつ去っていく。
+     登場アニメは state.modeElapsed、強くなる変化は
+     state.modeUpgradeElapsed、去っていく変化は
+     state.modeLeaveElapsed で進み、モード突入で最初から。
+     layer "back" はマンボウの後ろ、"front" は手前に描く。 */
+  function easeOutCubic(p) {
+    p = Math.max(0, Math.min(1, p));
+    return 1 - Math.pow(1 - p, 3);
+  }
+  function modeEntrance(delay) {
+    return easeOutCubic((state.modeElapsed - (delay || 0)) / 0.85);
+  }
+  /* 生き物1匹分の登場具合（0〜1）。weakCount より前の生き物は
+     通常の登場アニメ、追加分は弱い版が強くなる変化で
+     stagger 秒ずつずれて1匹ずつ入ってくる。 */
+  function creatureEntrance(index, weakCount, baseDelay, stagger) {
+    if (weakCount == null || index < weakCount) return modeEntrance(baseDelay);
+    if (state.modeUpgradeElapsed === null) return 0;
+    return easeOutCubic((state.modeUpgradeElapsed - (index - weakCount) * stagger) / 1.0);
+  }
+  /* 生き物1匹分のいる具合（0〜1）。登場具合に、通常モードに
+     戻った時の退場（leaveDelay 秒ずつずれて少しずつ
+     去っていく）を掛けたもの。退場中でなければ登場具合そのまま。 */
+  function creaturePresence(index, weakCount, baseDelay, stagger, leaveElapsed, leaveDelay) {
+    var e = creatureEntrance(index, weakCount, baseDelay, stagger);
+    if (leaveElapsed == null) return e;
+    return e * (1 - easeOutCubic((leaveElapsed - (leaveDelay || 0)) / 0.8));
+  }
+
+  /* --- 魚群たくさんモード：小さい魚の群れがマンボウの後ろを
+         一方向（右から左へ）に流れていく。手前には出てこない。 --- */
+  var SCHOOL_FISH = [];
+  for (var sfi = 0; sfi < 30; sfi++) {
+    SCHOOL_FISH.push({
+      laneY: 30 + ((sfi * 47) % 122),      // 流れる高さ 30〜151
+      speed: 30 + ((sfi * 13) % 10) * 2.6, // 流れる速さ（px/秒）
+      offset: (sfi * 83) % 290,            // 流れの中の初期位置
+      phase: sfi * 2.399,
+      size: 0.72 + ((sfi * 7) % 5) * 0.14,
+      gold: sfi % 7 === 3                  // たまに金色の魚
+    });
+  }
+  function drawSmallFish(x, y, ang, s, t, phase, gold, alpha) {
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+    ctx.translate(x, y);
+    ctx.rotate(ang);
+    ctx.scale(s, s);
+    if (Math.cos(ang) < 0) ctx.scale(1, -1);  // 左向きでも背が上になるように
+    var flap = Math.sin(t * 11 + phase * 3) * 2.2;
+    var OUT = "#173a4d";
+    var back = gold ? "#e8a93d" : "#4aa3c7";
+    var belly = gold ? "#ffe08a" : "#d9f2f7";
+    // 尾ビレ（パタパタ）
+    fillTri(-5, 0, -10.5, -3.8 + flap, -10.5, 3.8 + flap, back, OUT);
+    // 背ビレ
+    fillTri(-1.5, -2.4, 1.5, -5.2, 3, -2.2, back, OUT);
+    // 体（上が濃く下が白い）
+    fillEllipse(0, 0, 6.8, 3.1, function (nx, ny) { return ny < -0.15 ? back : belly; }, OUT);
+    // 目
+    px(3.2, -1.3, 1.7, 1.7, OUT);
+    px(3.7, -1.1, 0.8, 0.8, "#ffffff");
+    ctx.restore();
+  }
+  function drawModeSchool(t, layer, count, weakCount, leaveElapsed) {
+    if (layer !== "back") return;          // 常にマンボウの後ろだけを流れる
+    SCHOOL_FISH.slice(0, count || SCHOOL_FISH.length).forEach(function (f, i) {
+      var e = creaturePresence(i, weakCount, 0, 0.035, leaveElapsed, i * 0.035);
+      if (e <= 0) return;
+      // 右から入って左へ流れ、画面外で右端に戻る
+      var span = W + 44;
+      var x = ((f.offset - t * f.speed) % span + span) % span - 22;
+      // 登場時は右から流れ込んでくる。強くなる時の追加分は
+      // もっと右から泳いで入ってくる。通常モードに戻る時は
+      // 左へ泳ぎ去りながら薄くなる
+      if (leaveElapsed != null) x -= (1 - e) * 90;
+      else x += (1 - e) * (weakCount != null && i >= weakCount ? 120 : 70);
+      var y = f.laneY + Math.sin(t * 1.7 + f.phase) * 3.4;
+      var ang = Math.PI + Math.cos(t * 1.7 + f.phase) * 0.09;  // 左向き＋上下のゆらぎ
+      // 小さい魚ほど遠くにいるように薄く描く
+      var alpha = e * (0.55 + (f.size - 0.72) * 0.75);
+      drawSmallFish(x, y, ang, f.size, t, f.phase, f.gold, alpha);
+    });
+  }
+
+  /* --- クラゲモード：色違いのクラゲ3匹がふわふわ漂う --- */
+  var MODE_JELLIES = [
+    { x: 36,  y: 54,  s: 0.84, pal: "pink",   ph: 0.0, front: false },
+    { x: 140, y: 30,  s: 0.56, pal: "blue",   ph: 1.4, front: false },
+    { x: 202, y: 72,  s: 0.98, pal: "purple", ph: 2.0, front: false }
+  ];
+  function drawModeJellies(t, layer, count, weakCount, leaveElapsed) {
+    MODE_JELLIES.slice(0, count || MODE_JELLIES.length).forEach(function (j, i) {
+      if ((layer === "front") !== j.front) return;
+      var e = creaturePresence(i, weakCount, i * 0.09, 0.3, leaveElapsed, i * 0.09);
+      if (e <= 0) return;
+      var pal = j.pal === "purple" ? JELLY_PURPLE : (j.pal === "blue" ? JELLY_BLUE : JELLY_PINK);
+      var x = j.x + Math.sin(t * 0.55 + j.ph) * 5;
+      // 下から浮かび上がる。強くなる時の追加分はもっと下から。
+      // 通常モードに戻る時は下へ沈みながら薄くなる
+      var rise = leaveElapsed != null ? 42 : (weakCount != null && i >= weakCount ? 48 : 30);
+      var y = j.y + Math.sin(t * 0.9 + j.ph * 1.7) * 4.5 + (1 - e) * rise;
+      drawModeJellyfish(x, y, j.s * (0.7 + 0.3 * e), t + j.ph, e * 0.94, pal);
+    });
+  }
+
+  /* --- チンアナゴモード：砂から顔を出したチンアナゴ3本がゆらゆらする。
+         頭は曲がるストローみたいに体の上部がくにっと横に曲がって、
+         少し横を向いている。頭の太さは胴体と同じで頭と胴体は一続き。
+         太めの体・大きめの目・白地に黒っぽい斑点で可愛く（ほっぺ・口なし）。 --- */
+  var MODE_EELS = [
+    { x: 40,  h: 50, dir: -1 }, { x: 122, h: 59, dir: 1 }, { x: 202, h: 45, dir: -1 }
+  ];
+  function drawModeEels(t, count, weakCount, leaveElapsed) {
+    var baseY = 192;
+    var OUT = "#173a4d", BODY = "#fdf8e8", SHADE = "#efe3c2", SPOT = "#3a2e28";
+    MODE_EELS.slice(0, count || MODE_EELS.length).forEach(function (eel, i) {
+      // 強くなる時の追加分は砂から少しずつ伸びて出てくる。
+      // 通常モードに戻る時は砂へ引っ込んでいく
+      var e = creaturePresence(i, weakCount, i * 0.07, 0.3, leaveElapsed, i * 0.07);
+      if (e <= 0) return;
+      var ph = i * 1.37;
+      // たまに少し引っ込む（高さがゆっくり上下する）
+      var duck = 0.84 + 0.16 * Math.sin(t * 0.65 + ph * 2.1);
+      var h = eel.h * duck * e;
+      if (h < 6) return;
+      var amp = 4.5 + (i % 3) * 1.4;
+      var dir = eel.dir;
+      // 体の中心線。下部はまっすぐ立ち、上部（bendLen 分）が
+      // ストローの蛇腹みたいに横へ曲がって頭が横向きになる。
+      // 曲がるにつれて上昇がゆるやかになるので、頭は横を向く。
+      var bendLen = Math.min(16, h * 0.32);
+      var bendAmt = 8.5;
+      var pointAt = function (d) {
+        var u = h > 0 ? d / h : 0;
+        var sway = Math.sin(t * 1.8 + ph + d * 0.045) * amp * Math.pow(u, 1.5);
+        var x = eel.x + sway, y = baseY - d;
+        if (d > h - bendLen) {
+          var bu = (d - (h - bendLen)) / bendLen;      // 0→1（曲がり具合）
+          x += dir * bendAmt * Math.pow(bu, 1.6);
+          y += bendAmt * 0.32 * bu * bu;               // 横に倒れる分だけ低くなる
+        }
+        return { x: x, y: y };
+      };
+      // 体（中心線に沿って太めの丸を重ねる。先へ行くほど少し細い）
+      var pts = [];
+      for (var d = 0; d <= h; d += 1.7) pts.push({ d: d, p: pointAt(d) });
+      pts.push({ d: h, p: pointAt(h) });
+      // 頭の位置（胴体と同じ太さ・横向き。曲がった体の先がそのまま
+      // 横に伸びた形で、頭だけ大きくならない）
+      var end = pointAt(h);
+      var bob = Math.sin(t * 2.3 + ph * 1.9) * 0.7;   // 頭だけ少し上下にゆれる
+      var hx = end.x + dir * 2.6, hy = end.y - 0.6 + bob;
+      // 頭と胴体の輪郭を先に全部描いてから中を塗る。頭を別に描くと
+      // つなぎ目に輪郭の線が残るので、頭＋胴体を一つの形として塗り、
+      // つなぎ目の線が出ないようにする（重ねた丸の縁も残らない）
+      pts.forEach(function (pt) {
+        var r = 4.9 - 1.0 * (pt.d / h);               // 半径 約4.9→3.9（少し太め）
+        fillEllipse(pt.p.x, pt.p.y, r, r, function () { return OUT; }, null);
+      });
+      // 体の先端と同じ半径（輪郭3.9・中2.8）を頭の縦の太さにする
+      fillEllipse(hx, hy, 5.6, 3.9, function () { return OUT; }, null);
+      fillEllipse(hx, hy, 4.5, 2.8, function (nx, ny) {
+        return ny > 0.5 ? SHADE : BODY;
+      }, null);
+      pts.forEach(function (pt) {
+        var r = 3.8 - 1.0 * (pt.d / h);
+        fillEllipse(pt.p.x, pt.p.y, r, r, function () { return BODY; }, null);
+      });
+      // 斑点（白地に黒っぽい斑点をはっきりと。体の左右に交互に置く）
+      for (var sd = 8 + i * 3; sd < h - 5; sd += 13) {
+        var sp = pointAt(sd), sp2 = pointAt(Math.min(h, sd + 2));
+        var tx = sp2.x - sp.x, ty = sp2.y - sp.y;
+        var tl = Math.sqrt(tx * tx + ty * ty) || 1;
+        var side = (Math.round(sd / 13) % 2) ? 1 : -1;
+        var ox = (-ty / tl) * side * 1.9, oy = (tx / tl) * side * 1.9;
+        fillEllipse(sp.x + ox, sp.y + oy, 1.45, 1.3, function () { return SPOT; }, SPOT);
+      }
+      // 頭の斑点（後頭部の上）
+      fillEllipse(hx - dir * 3.1, hy - 2.1, 1.3, 1.0, function () { return SPOT; }, SPOT);
+      fillEllipse(hx - dir * 4.3, hy + 0.5, 1.0, 0.9, function () { return SPOT; }, SPOT);
+      // 大きめの目（白目＋黒目＋ハイライト。頭に収まる大きさ）
+      var ex = hx + dir * 1.7, ey = hy - 1.0;
+      fillEllipse(ex, ey, 1.95, 2.15, function () { return "#ffffff"; }, OUT);
+      fillEllipse(ex + dir * 0.5, ey + 0.15, 1.1, 1.3, function () { return "#14232e"; }, null);
+      px(ex + dir * 0.5 - 0.5, ey - 0.8, 0.9, 0.9, "#ffffff");
+      px(ex - dir * 1.7, ey - 2.3, 1.2, 0.9, OUT);     // まつげっぽい点
+      // 砂の盛り上がり（体の根元を埋める）
+      fillEllipse(eel.x, 191, 12.5, 4.8, function () { return "#ddc79c"; }, "#b39a6d");
+      px(eel.x - 4.5, 188.4, 3.2, 2, "#c9b183");
+      px(eel.x + 3.4, 189.2, 2.8, 1.8, "#c9b183");
+    });
+  }
+
+  function drawModeVisual(t, layer) {
+    /* 弱い版は少ない数だけ描く。強い版は全部描くが、弱い版から
+       強くなった場合（modeUpgradeElapsed が進んでいる）は
+       追加分が creaturePresence で少しずつ入ってくるので、
+       パッとは増えない。通常モードから直接強い版になった場合は
+       全員が通常の登場アニメで入ってくる。
+       通常モードに戻った直後は mode が null でも、去っていく
+       生き物（modeLeaveId）を退場アニメで描く。弱い版から
+       強くなった強い版が去る時も、追加分がパッと消えないよう
+       modeUpgradeElapsed を退場の間そのまま残してある */
+    var modeId = state.mode || state.modeLeaveId;
+    if (!modeId) return;
+    var leaveElapsed = state.mode ? null : state.modeLeaveElapsed;
+    var upgraded = state.modeUpgradeElapsed !== null;
+    if (modeId === "school") drawModeSchool(t, layer, 30, upgraded ? 10 : null, leaveElapsed);
+    else if (modeId === "schoolWeak") drawModeSchool(t, layer, 10, 10, leaveElapsed);
+    else if (modeId === "jelly") drawModeJellies(t, layer, 3, upgraded ? 1 : null, leaveElapsed);
+    else if (modeId === "jellyWeak") drawModeJellies(t, layer, 1, 1, leaveElapsed);
+    else if (modeId === "eel" && layer === "back") drawModeEels(t, 3, upgraded ? 1 : null, leaveElapsed);
+    else if (modeId === "eelWeak" && layer === "back") drawModeEels(t, 1, 1, leaveElapsed);
+  }
+
+
+  /* --- フィーバー前演出の待機中、マンボウの中心の真上に出す「？」。
+         色は前演出テキストと同じ（おや…？は金色・おやおや…？は赤・
+         おやおやおや…？は虹色グラデーションで、テキストと同じく
+         色が流れる）。横位置はマンボウの中心（mbX）に合わせ、
+         体の少し上に大きめに出し、生き物や海に重なっても
+         読めるよう濃い縁取りを
+         付ける。出た瞬間にぽんっと大きくなって、待機中は少しだけ
+         上下にゆれる。前演出が決着したら（feverWait を離れたら）
+         消える。動きを減らす設定では登場・ゆれ・虹色の流れを止める --- */
+  function drawTeaseMark(t, mbX, mbY, scale) {
+    if (state.phase !== "feverWait" || !state.feverTease) return;
+    var size = 21;   // 従来の約8割（26px→21px）に少し小さく
+    var qx = mbX;   // マンボウの中心の真上
+    var qy = mbY - 23 * scale - 15;
+    if (!reducedMotion) qy += Math.sin(t * 3.2) * 1.6;
+    var pop = reducedMotion ? 1 : easeOutCubic(state.feverTeaseElapsed / 0.22);
+    ctx.save();
+    ctx.translate(qx, qy);
+    ctx.scale(0.4 + 0.6 * pop, 0.4 + 0.6 * pop);
+    ctx.font = size + "px \"DotGothic16\", sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    if (state.feverTease.mark === "rainbow") {
+      var phase = reducedMotion ? 0 : (t * 1.2) % 1;
+      var grad = ctx.createLinearGradient(-size / 2, 0, size / 2, 0);
+      for (var k = 0; k <= 6; k++) {
+        var hue = Math.round(((k / 6 + phase) % 1) * 360);
+        grad.addColorStop(k / 6, "hsl(" + hue + ", 85%, 72%)");
+      }
+      ctx.fillStyle = grad;
+    } else {
+      ctx.fillStyle = state.feverTease.mark;
+    }
+    ctx.lineJoin = "round";
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = "rgba(3, 24, 38, .92)";
+    ctx.strokeText("？", 0, 0);
+    ctx.fillText("？", 0, 0);
+    ctx.restore();
+  }
+
+  /* ================= タイトル画面 =================
+     ゲーム画面全体に被せるオーバーレイの中で、大きなマンボウが
+     右から泳ぎ込んで中央に止まる。ロゴ・記録はHTML側で重ねる。
+     描画ヘルパーは ctx を差し替えてそのまま使う。 */
+  var titleCv = $("titleScene"), titleCtx = titleCv.getContext("2d");
+  titleCtx.imageSmoothingEnabled = false;
+  var TW = 240, TH = 332;
+  var titleBubbles = [];
+  for (var tbi = 0; tbi < 30; tbi++) {
+    titleBubbles.push({ x: Math.random() * TW, y: Math.random() * TH, r: 1 + Math.random() * 2.4, sp: 7 + Math.random() * 13, wob: Math.random() * 6.28 });
+  }
+  var reducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function drawTitleScene(t, dt) {
+    var mainCtx = ctx;
+    ctx = titleCtx;
+    // 海（横縞のグラデーション。本編の海と同じ色）
+    var bands = ["#2b8ab0", "#2380a6", "#1b739b", "#14668f", "#0f5a82", "#0a4e73", "#084264", "#063655"];
+    bands.forEach(function (c, i) { px(-6, i * (TH / bands.length) - 4, TW + 12, TH / bands.length + 1, c); });
+    // 光の筋
+    ctx.globalAlpha = 0.13; ctx.fillStyle = "#dff6ff";
+    for (var r = 0; r < 4; r++) {
+      var rx = 18 + r * 58 + Math.sin(t * .4 + r) * 6;
+      ctx.beginPath();
+      ctx.moveTo(rx, -4); ctx.lineTo(rx + 16, -4); ctx.lineTo(rx - 18, 280); ctx.lineTo(rx - 40, 280);
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    // 遠くの小魚
+    fishes.forEach(function (f) {
+      f.x += f.sp * f.dir * dt;
+      if (f.x < -14) f.x = TW + 12; if (f.x > TW + 14) f.x = -12;
+      var fy = 26 + (f.y % 60) + Math.sin(t * 2 + f.ph) * 2;
+      ctx.globalAlpha = 0.4;
+      px(f.x, fy, 7 * f.dir, 3, "#0d3d57");
+      fillTri(f.x, fy + 1, f.x - 4 * f.dir, fy - 2, f.x - 4 * f.dir, fy + 4, "#0d3d57", null);
+      ctx.globalAlpha = 1;
+    });
+    // 海底
+    px(-6, 308, TW + 12, 30, "#c9b183");
+    px(-6, 308, TW + 12, 4, "#ddc79c");
+    for (var sx = 0; sx < TW; sx += 9) px(sx + ((sx * 13) % 5), 316 + ((sx * 7) % 8), 3, 2, "#b39a6d");
+    // 岩・サンゴ・海藻
+    fillEllipse(26, 310, 20, 8, function () { return "#5d7d8c"; }, "#3d5a6b");
+    fillEllipse(216, 312, 24, 9, function () { return "#54707f"; }, "#38505e");
+    px(198, 298, 3, 10, "#e87a8a"); px(194, 302, 3, 7, "#e87a8a"); px(202, 301, 3, 8, "#f0919f");
+    px(202, 296, 3, 3, "#f6b8c1"); px(194, 299, 3, 3, "#f6b8c1");
+    [12, 52, 176, 228].forEach(function (wx, wi) {
+      for (var wy = 0; wy < 30; wy += 3) {
+        px(wx + Math.sin(t * 1.6 + wi * 2 + wy * .16) * 3, 308 - wy, 3.4, 3.4, wy % 6 ? "#2e8b6e" : "#37a37f");
+      }
+    });
+    // 大きなマンボウ（右から泳ぎ込んで中央へ。ロゴが上に重なる）
+    var p = reducedMotion ? 1 : Math.min(1, state.titleElapsed / 0.95);
+    var ease = 1 - Math.pow(1 - p, 3);
+    var mbX = 298 - (298 - 116) * ease;
+    var mbY = 196 + Math.sin(t * 2.1) * 3.4;
+    drawManbou(mbX, mbY, 2.15 + Math.sin(t * 2.1) * 0.02, t, false, false);
+    // マンボウの周りのきらめき
+    [[34, 148], [206, 134], [196, 236], [44, 246]].forEach(function (sp, i) {
+      var a = 0.35 + 0.65 * Math.abs(Math.sin(t * 1.8 + i * 1.6));
+      ctx.globalAlpha = a;
+      px(sp[0] - 1, sp[1] - 5, 2.4, 10, "#ffe9a8");
+      px(sp[0] - 5, sp[1] - 1, 10, 2.4, "#ffe9a8");
+      ctx.globalAlpha = 1;
+    });
+    // 泡
+    titleBubbles.forEach(function (b) {
+      b.y -= b.sp * dt;
+      if (b.y < -4) { b.y = TH - 26; b.x = Math.random() * TW; }
+      var bx = b.x + Math.sin(t * 2 + b.wob) * 1.6;
+      ctx.strokeStyle = "rgba(220,245,255,.75)"; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.arc(bx, b.y, b.r, 0, 6.29); ctx.stroke();
+      px(bx - b.r * .4, b.y - b.r * .5, 1, 1, "rgba(255,255,255,.9)");
+    });
+    ctx = mainCtx;
+  }
+
+  function drawScene(t, dt) {
+    ctx.save();
+    if (state.shake > 0) {
+      ctx.translate((Math.random() - .5) * state.shake, (Math.random() - .5) * state.shake);
+      state.shake = Math.max(0, state.shake - dt * 26);
+    }
+    // 海（横縞のグラデーション）
+    var bands = ["#2b8ab0", "#2380a6", "#1b739b", "#14668f", "#0f5a82", "#0a4e73", "#084264", "#063655"];
+    bands.forEach(function (c, i) { px(-6, i * (H / bands.length) - 4, W + 12, H / bands.length + 1, c); });
+    // 光の筋
+    ctx.globalAlpha = 0.13; ctx.fillStyle = "#dff6ff";
+    for (var r = 0; r < 4; r++) {
+      var rx = 18 + r * 58 + Math.sin(t * .4 + r) * 6;
+      ctx.beginPath();
+      ctx.moveTo(rx, -4); ctx.lineTo(rx + 16, -4); ctx.lineTo(rx - 18, 150); ctx.lineTo(rx - 40, 150);
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    // 遠くの小魚
+    fishes.forEach(function (f) {
+      f.x += f.sp * f.dir * dt;
+      if (f.x < -14) f.x = W + 12; if (f.x > W + 14) f.x = -12;
+      var fy = f.y + Math.sin(t * 2 + f.ph) * 2;
+      ctx.globalAlpha = 0.5;
+      px(f.x, fy, 7 * f.dir, 3, "#0d3d57");
+      fillTri(f.x - (f.dir > 0 ? 0 : 0), fy + 1, f.x - 4 * f.dir, fy - 2, f.x - 4 * f.dir, fy + 4, "#0d3d57", null);
+      ctx.globalAlpha = 1;
+    });
+    // 海底
+    px(-6, 178, W + 12, 26, "#c9b183");
+    px(-6, 178, W + 12, 4, "#ddc79c");
+    for (var sx = 0; sx < W; sx += 9) px(sx + ((sx * 13) % 5), 186 + ((sx * 7) % 8), 3, 2, "#b39a6d");
+    // 岩・サンゴ
+    fillEllipse(28, 180, 20, 8, function () { return "#5d7d8c"; }, "#3d5a6b");
+    fillEllipse(214, 182, 24, 9, function () { return "#54707f"; }, "#38505e");
+    px(196, 168, 3, 10, "#e87a8a"); px(192, 172, 3, 7, "#e87a8a"); px(200, 171, 3, 8, "#f0919f");
+    px(200, 166, 3, 3, "#f6b8c1"); px(192, 169, 3, 3, "#f6b8c1");
+    // 海藻
+    [12, 52, 176, 228].forEach(function (wx, wi) {
+      for (var wy = 0; wy < 30; wy += 3) {
+        px(wx + Math.sin(t * 1.6 + wi * 2 + wy * .16) * 3, 178 - wy, 3.4, 3.4, wy % 6 ? "#2e8b6e" : "#37a37f");
+      }
+    });
+    // 泡
+    bubbles.forEach(function (b) {
+      b.y -= b.sp * dt;
+      if (b.y < -4) { b.y = H - 24; b.x = Math.random() * W; }
+      var bx = b.x + Math.sin(t * 2 + b.wob) * 1.6;
+      ctx.strokeStyle = "rgba(220,245,255,.75)"; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.arc(bx, b.y, b.r, 0, 6.29); ctx.stroke();
+      px(bx - b.r * .4, b.y - b.r * .5, 1, 1, "rgba(255,255,255,.9)");
+    });
+
+    // マンボウの位置・大きさ（脅威の描画でも口の位置などに使う）
+    var mb = state.manbou;
+    var targetScale = 0.8 + (state.displayProgress / 100) * 0.62;
+    if (mb.gulp) targetScale *= 1 + Math.sin(t * 16) * 0.035;   // 飲み込みの脈動
+    /* フィーバー中は今のサイズを中心に±5.5%ほど、少し大きく
+       なったり小さくなったり脈打つ（周期1.8秒で「フィーバー！」
+       表示の拡大縮小と合わせる。体の虹色化は drawManbou 側。
+       動きを減らす設定では脈打たせない） */
+    if (state.fever && !mb.dead && !reducedMotion) {
+      targetScale *= 1 + Math.sin(t * Math.PI * 2 / 1.8) * 0.055;
+    }
+    var bob = Math.sin(t * 2.1) * 3.4;
+    var scared = (state.phase === "event" || state.phase === "dice" || state.phase === "judging")
+      ? (Math.random() - .5) * 1.6 : 0;
+    var mbX = mb.x + scared, mbY = mb.y + bob;
+    // イベントの脅威（寄生虫はマンボウの体の上に描くので後回し）
+    var hz = state.hazard;
+    if (hz.active) {
+      if (hz.kind === "orca") {
+        // 従来の約3倍の大きさ。体は画面右へはみ出し、
+        // 巨大な頭がマンボウのお尻側に迫る（待機位置は loop 側）。
+        // 体全体が上下に少し漂う動きだけ付け、体のうねりや
+        // 左右の揺れは付けない（輪郭がブレて見えるため）。
+        drawOrca(hz.x, hz.y + Math.sin(t * 1.9) * 3, 2.4);
+      } else if (hz.kind === "current") {
+        // 失敗時（lunge）は渦潮が巨大化していく
+        var vortexScale = hz.mode === "lunge"
+          ? 1 + Math.min(1, Math.max(0, (hz.progress - 0.15) / 1.15)) * 1.05
+          : 1;
+        drawCurrent(hz.x, hz.y + Math.sin(t * 2.2) * 3, t, hz.alpha, vortexScale);
+      } else if (hz.kind === "hook") {
+        if (hz.mode === "lunge") {
+          // 失敗時：針と餌だけが口へ吸い込まれて飲み込まれる。
+          // 飲み込んだ後は糸だけが上へ張り、釣り上げられていく。
+          if (hz.progress < HOOK_LIFT_P) {
+            drawHook(hz.x, hz.y, t, false);
+          } else {
+            drawTautLine(mbX - 24 * targetScale, mbY + 2 * targetScale, t);
+          }
+        } else {
+          drawHook(hz.x + Math.sin(t * 1.8) * 3.4, hz.y, t, false);
+        }
+      } else if (hz.kind === "ship") {
+        // 失敗時（lunge）は進みながらスクリューが巨大化して出現する
+        var propScale = hz.mode === "lunge"
+          ? 1 + Math.min(1, hz.progress / 0.8) * 1.7
+          : 1;
+        drawShip(hz.x, hz.y, t, propScale);
+      } else if (hz.kind === "lost") {
+        drawLostSea(t, hz);
+      } else if (hz.kind === "jelly") {
+        drawJellyPair(t, hz);
+      } else if (hz.kind === "redtide") {
+        drawRedTide(t, hz, "back");
+      } else if (hz.kind === "net" && hz.mode !== "lunge") {
+        drawNetWall(t, hz);
+      }
+    }
+    drawModeVisual(t, "back");   // 特殊モード（マンボウの後ろ側）
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, Math.min(1, mb.alpha));
+    drawManbou(mbX, mbY, targetScale * mb.scaleMul, t, mb.dead, mb.gulp);
+    ctx.restore();
+    if (hz.active && hz.kind === "parasite") {
+      drawParasites(mbX, mbY, targetScale, t, hz);
+    }
+    if (hz.active && hz.kind === "redtide") {
+      // 赤い濁りをマンボウの上にも薄く重ねる
+      drawRedTide(t, hz, "front");
+    }
+    if (hz.active && hz.kind === "net" && hz.mode === "lunge") {
+      // 失敗時：網がマンボウに被さり、やがて袋になって包む
+      if (netBagPhase(hz)) drawNetBag(mbX, mbY, targetScale, t);
+      else drawNetWall(t, hz);
+    }
+    drawModeVisual(t, "front");  // 特殊モード（マンボウの手前側）
+    drawTeaseMark(t, mbX, mbY, targetScale * mb.scaleMul);   // 前演出中だけ中心真上に「？」
+
+    // パーティクル
+    state.particles = state.particles.filter(function (p) { return p.life > 0; });
+    state.particles.forEach(function (p) {
+      p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy -= 26 * dt;
+      ctx.globalAlpha = Math.max(0, Math.min(1, p.life));
+      px(p.x, p.y, p.size, p.size, p.color);
+      ctx.globalAlpha = 1;
+    });
+    ctx.restore();
+  }
+  function burst(x, y, colors, n) {
+    for (var i = 0; i < (n || 22); i++) {
+      var a = Math.random() * 6.28, sp = 18 + Math.random() * 52;
+      state.particles.push({
+        x: x, y: y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 14,
+        size: 2 + Math.random() * 2.4, life: 0.7 + Math.random() * 0.7,
+        color: colors[i % colors.length]
+      });
+    }
+  }
+
+  var lastTs = 0;
+  function loop(ts) {
+    var dt = Math.min(0.05, (ts - lastTs) / 1000 || 0.016);
+    lastTs = ts;
+    var t = ts / 1000;
+    if (state.mode) state.modeElapsed += dt;   // モード登場アニメ
+    if (state.modeUpgradeElapsed !== null) state.modeUpgradeElapsed += dt;   // 弱い版が強くなる変化
+    if (state.modeLeaveElapsed !== null) {     // 生き物が去っていく変化
+      state.modeLeaveElapsed += dt;
+      /* 退場にかかる時間は生き物の数で変わる。強い版の魚群は
+         30匹が0.035秒ずつずれて去るので最後の魚まで約1.82秒
+         かかり、それ以外（弱い版・クラゲ・チンアナゴ）は
+         約1.12秒以内に去り終わる。途中で打ち切ると残った
+         生き物がパッと消えるので、去り終わるまで描き続ける */
+      var leaveTotal = state.modeLeaveId === "school" ? 1.9 : 1.25;
+      if (state.modeLeaveElapsed > leaveTotal) {
+        state.modeLeaveId = null; state.modeLeaveElapsed = null;
+        state.modeUpgradeElapsed = null;   // 退場のために残していた分もここで消す
+      }
+    }
+    if (state.phase === "feverWait") state.feverTeaseElapsed += dt;   // 中心真上の「？」の登場アニメ
+    if (state.phase === "title") state.titleElapsed += dt;   // タイトル登場アニメ
+    // 大きさをなめらかに追従
+    var tp = targetProgress();
+    state.displayProgress += (tp - state.displayProgress) * Math.min(1, dt * 3.2);
+    if (Math.abs(tp - state.displayProgress) < 0.05) state.displayProgress = tp;
+    // イベントの脅威の移動（種類ごとに登場・退場・襲撃の動きが違う）
+    var hz = state.hazard;
+    if (hz.active) {
+      if (hz.kind === "orca") {
+        /* 約3倍サイズ（倍率2.4）では頭が中心から約120左に出るので、
+           待機位置は中心268（頭がマンボウのお尻のすぐ右に迫る位置）。
+           尾側は画面右へ大きくはみ出す。 */
+        if (hz.mode === "in") {
+          hz.x += (268 - hz.x) * Math.min(1, dt * 2.4);
+          if (Math.abs(hz.x - 268) < 2) hz.mode = "chase";
+        } else if (hz.mode === "chase") {
+          hz.x = 268;   // 待機中は前後に揺らさず固定する
+        } else if (hz.mode === "leave") {
+          hz.x += dt * 150;
+          if (hz.x > 385) { hz.active = false; hz.mode = "wait"; }
+        } else if (hz.mode === "lunge") {
+          // 巨大な口がマンボウにかぶさる位置まで一気に迫る
+          hz.x += (state.manbou.x + 108 - hz.x) * Math.min(1, dt * 7);
+        }
+      } else if (hz.kind === "current") {
+        if (hz.mode === "in") {
+          hz.x += (186 - hz.x) * Math.min(1, dt * 2.2);
+          if (Math.abs(hz.x - 186) < 2) hz.mode = "chase";
+        } else if (hz.mode === "chase") {
+          hz.x = 186 + Math.sin(t * 1.6) * 4;
+        } else if (hz.mode === "leave") {
+          hz.x += dt * 150;
+          hz.alpha -= dt * 0.9;
+          if (hz.x > 340 || hz.alpha <= 0) { hz.active = false; hz.mode = "wait"; }
+        } else if (hz.mode === "lunge") {
+          // 失敗時：渦潮がマンボウの位置へ来て巨大化し、そのまま
+          // 左下へ流されていく（マンボウは渦の周りをグルグル回る）。
+          hz.progress += dt;
+          hz.x += (hz.tx - hz.x) * Math.min(1, dt * 3.2);
+          hz.y += (hz.ty - hz.y) * Math.min(1, dt * 3.2);
+          if (hz.progress > 1.35) {
+            hz.tx = Math.max(58, hz.tx - dt * 26);
+            hz.ty = Math.min(118, hz.ty + dt * 13);
+          }
+        }
+      } else if (hz.kind === "hook") {
+        if (hz.mode === "in") {
+          hz.y += (88 - hz.y) * Math.min(1, dt * 2.6);
+          if (Math.abs(hz.y - 88) < 1.5) hz.mode = "chase";
+        } else if (hz.mode === "leave") {
+          hz.y -= dt * 180;
+          if (hz.y < -26) { hz.active = false; hz.mode = "wait"; }
+        } else if (hz.mode === "lunge") {
+          // 失敗時：針と餌だけが口へ吸い込まれる。飲み込んだ後は
+          // 糸に引かれて釣り上げられる（マンボウ側の reeled で動く）。
+          hz.progress += dt;
+          hz.x += (state.manbou.x - 24 - hz.x) * Math.min(1, dt * 6);
+          hz.y += (state.manbou.y + 2 - hz.y) * Math.min(1, dt * 6);
+        }
+      } else if (hz.kind === "parasite") {
+        if (hz.mode === "in") {
+          hz.alpha = Math.min(1, hz.alpha + dt * 2.5);
+          if (hz.alpha >= 1) hz.mode = "chase";
+        } else if (hz.mode === "leave") {
+          hz.progress += dt * 1.25;
+          hz.alpha = 1 - hz.progress;
+          if (hz.progress >= 1) { hz.active = false; hz.mode = "wait"; }
+        } else if (hz.mode === "lunge") {
+          hz.progress += dt;
+        }
+      } else if (hz.kind === "ship") {
+        if (hz.mode === "in") {
+          hz.x += (0 - hz.x) * Math.min(1, dt * 1.8);
+          hz.y += (0 - hz.y) * Math.min(1, dt * 1.8);
+          if (Math.abs(hz.x) < 3) hz.mode = "chase";
+        } else if (hz.mode === "chase") {
+          hz.x = Math.sin(t * 0.8) * 3;
+          hz.y = Math.sin(t * 1.3) * 2;
+        } else if (hz.mode === "leave") {
+          hz.x -= dt * 150;
+          hz.y -= dt * 14;
+          if (hz.x < -290) { hz.active = false; hz.mode = "wait"; }
+        } else if (hz.mode === "lunge") {
+          // 失敗時：沈まずにそのまま（船首の向き＝左へ）進んでいく。
+          // 船尾の巨大スクリューがマンボウの位置まで来て轢いていく。
+          hz.progress += dt;
+          hz.y += (0 - hz.y) * Math.min(1, dt * 3);
+          hz.x -= dt * Math.min(165, 70 + hz.progress * 95);
+        }
+      } else if (hz.kind === "lost") {
+        if (hz.mode === "in") {
+          // 海が暗くなって見知らぬ海域になる
+          hz.alpha = Math.min(1, hz.alpha + dt * 1.6);
+          if (hz.alpha >= 1) hz.mode = "chase";
+        } else if (hz.mode === "leave") {
+          // 成功時：明るさが戻ってくる（マンボウは明るい方へダッシュ）
+          hz.progress += dt;
+          hz.alpha = Math.max(0, 1 - hz.progress * 0.85);
+          if (hz.alpha <= 0) { hz.active = false; hz.mode = "wait"; }
+        } else if (hz.mode === "lunge") {
+          // 失敗時：暗さが深まる（マンボウは奥へ泳いで見えなくなる）
+          hz.progress += dt;
+        }
+      } else if (hz.kind === "jelly") {
+        if (hz.mode === "in") {
+          hz.x += (0 - hz.x) * Math.min(1, dt * 2.6);
+          if (Math.abs(hz.x) < 1.5) hz.mode = "chase";
+        } else if (hz.mode === "leave" || hz.mode === "lunge") {
+          hz.progress += dt;
+          if (hz.mode === "leave" && hz.progress > 1.5) { hz.active = false; hz.mode = "wait"; }
+        }
+      } else if (hz.kind === "redtide") {
+        if (hz.mode === "in") {
+          hz.alpha = Math.min(1, hz.alpha + dt * 1.6);
+          hz.x += (128 - hz.x) * Math.min(1, dt * 2);
+          if (Math.abs(hz.x - 128) < 2 && hz.alpha >= 1) hz.mode = "chase";
+        } else if (hz.mode === "chase") {
+          hz.x = 128 + Math.sin(t * 1.5) * 5;
+        } else if (hz.mode === "leave") {
+          // 成功時：赤い海が右へ退いて晴れていく
+          hz.progress += dt;
+          hz.x += dt * 85;
+          hz.alpha -= dt * 0.5;
+          if (hz.x > 265 || hz.alpha <= 0) { hz.active = false; hz.mode = "wait"; }
+        } else if (hz.mode === "lunge") {
+          // 失敗時：赤い海が画面いっぱいに広がる
+          hz.progress += dt;
+          hz.x = Math.max(-16, hz.x - dt * 62);
+        }
+      } else if (hz.kind === "net") {
+        if (hz.mode === "in") {
+          // 右（マンボウのお尻側）から左へ迫ってくる
+          hz.x += (172 - hz.x) * Math.min(1, dt * 2.4);
+          if (Math.abs(hz.x - 172) < 2) hz.mode = "chase";
+        } else if (hz.mode === "chase") {
+          // お尻のすぐ右で、じりじりと前後に揺れながら迫る
+          hz.x = 172 + Math.sin(t * 1.6) * 2.5;
+        } else if (hz.mode === "leave") {
+          // 成功時：網全体が右斜め上へ引き上げられて画面から去る。
+          // 最初はゆっくり、引かれるにつれて速くなり、上が先行して
+          // 傾く（tilt は負で上が右へ寄る）。下のロープからは
+          // 水しぶきが落ちる。
+          hz.progress += dt;
+          var pull = Math.min(1, hz.progress / 0.5);
+          var pullEase = pull * pull * (3 - 2 * pull);   // smoothstep
+          hz.x += dt * 48 * pullEase;
+          hz.y -= dt * 96 * pullEase;
+          hz.tilt = -Math.min(0.22, hz.progress * 0.16);
+          if (pullEase > 0.25 && Math.random() < dt * 26) {
+            state.particles.push({
+              x: hz.x + (Math.random() * 48 - 24) + hz.tilt * 90,
+              y: 188 + hz.y,
+              vx: 14 + Math.random() * 16, vy: 16 + Math.random() * 18,
+              size: 1.8 + Math.random() * 2, life: 0.45 + Math.random() * 0.35,
+              color: Math.random() < 0.5 ? "#ffffff" : "#bdeaff"
+            });
+          }
+          if (hz.y < -205 || hz.x > 325) { hz.active = false; hz.mode = "wait"; }
+        } else if (hz.mode === "lunge") {
+          // 失敗時：右からそのまま左へ進んで網がマンボウに被さってくる
+          hz.progress += dt;
+          hz.x += (state.manbou.x - hz.x) * Math.min(1, dt * 5);
+        }
+      }
+    }
+    // マンボウのダッシュ／沈下
+    var mb = state.manbou;
+    /* 定位置への引き寄せ：イベント中（タップしてイベントに
+       進んでからダイス・判定まで）は従来のイベント位置、
+       それ以外の時（通常・特殊モード・フィーバー・
+       「ピンチの予感…」の待機中・突破後・クリア）は
+       表示エリアの真ん中が目標になり、切り替わった時に
+       スッと滑らかに移動する。ダッシュ中と、クラゲを食べる・
+       迷子で泳ぎ去るなど専用の動きがある間はそちらを優先し、
+       ゲームオーバー中は失敗演出の動きを邪魔しないよう引かない */
+    var inEvent = state.phase === "event" ||
+                  state.phase === "dice" || state.phase === "judging";
+    var homeX = inEvent ? MANBOU_EVENT_X : MANBOU_CENTER_X;
+    var homeY = inEvent ? MANBOU_EVENT_Y : MANBOU_CENTER_Y;
+    if (mb.dash > 0) {
+      mb.dash -= dt;
+      mb.x += (58 - mb.x) * Math.min(1, dt * 5);
+    } else if (state.phase !== "over" && !mb.jellyEat && !mb.lostAway) {
+      var homeRate = Math.min(1, dt * 3.2);
+      mb.x += (homeX - mb.x) * homeRate;
+      mb.y += (homeY - mb.y) * homeRate;
+    }
+    if (mb.lostAway) {
+      // 迷子失敗：暗い海の奥へ泳いでいって、小さく薄れて見えなくなる
+      mb.x -= dt * 34;
+      mb.y += dt * 9;
+      mb.scaleMul = Math.max(0.45, mb.scaleMul - dt * 0.22);
+      mb.alpha = Math.max(0, mb.alpha - dt * 0.42);
+    } else if (mb.jellyEat) {
+      // クラゲ／ビニール袋の方へ寄って食べて、成功なら真ん中へ戻る
+      mb.jellyT += dt;
+      var eatY = mb.jellyEat === "jelly" ? 64 : 124;
+      if (mb.jellyT < 0.95) {
+        mb.x += (74 - mb.x) * Math.min(1, dt * 7);
+        mb.y += (eatY - mb.y) * Math.min(1, dt * 7);
+        mb.gulp = mb.jellyT > 0.38;
+      } else if (mb.jellyEat === "jelly") {
+        mb.gulp = false;
+        mb.x += (MANBOU_CENTER_X - mb.x) * Math.min(1, dt * 3.2);
+        mb.y += (MANBOU_CENTER_Y - mb.y) * Math.min(1, dt * 3.2);
+        if (mb.jellyT > 1.5) mb.jellyEat = null;
+      } else {
+        // ビニール袋を食べた後は dead の沈下に引き継ぐ
+        mb.gulp = false;
+        if (mb.jellyT > 1.15) mb.jellyEat = null;
+      }
+    } else if (mb.runOver) {
+      // スクリューに轢かれた後：回転しながら船の進む向きへ流されていく
+      mb.spin += dt * 7;
+      mb.x = Math.max(26, mb.x - dt * 40);
+      mb.y = Math.min(148, mb.y + dt * 20);
+    } else if (mb.swirl) {
+      // 巨大渦潮に巻き込まれて、渦の周りをグルグル回りながら流される
+      mb.swirlT += dt;
+      mb.spin += dt * (5 + mb.swirlT * 3.5);
+      mb.swirlAng += dt * (3.2 + mb.swirlT * 2.2);
+      var orbitR = Math.min(48, 6 + mb.swirlT * 30);
+      mb.x = hz.x + Math.cos(mb.swirlAng) * orbitR;
+      mb.y = hz.y + Math.sin(mb.swirlAng) * orbitR * 0.72;
+    } else if (mb.reeled) {
+      // 針を飲み込んで、糸に引かれてゆっくり釣り上げられていく
+      // （左右に少し揺れながら水面へ近づく）
+      mb.reelT += dt;
+      mb.y = Math.max(36, mb.y - dt * 24);
+      mb.x += (86 + Math.sin(mb.reelT * 2.6) * 4 - mb.x) * Math.min(1, dt * 3);
+      mb.spin = Math.sin(mb.reelT * 3.2) * 0.16;
+    } else if (mb.bite) {
+      // 餌に食いつく（左へ寄る）
+      mb.x += (86 - mb.x) * Math.min(1, dt * 8);
+    } else if (mb.gulp) {
+      // 釣り針と餌を飲み込む（その場で口を動かす）
+      mb.x += (86 - mb.x) * Math.min(1, dt * 4);
+      mb.y += (MANBOU_EVENT_Y - mb.y) * Math.min(1, dt * 4);
+    } else if (mb.netted) {
+      // 網に包まれて引き上げられる（少し暴れて揺れる）
+      var netScale = 0.8 + (state.displayProgress / 100) * 0.62;
+      mb.y = Math.max(16 + 40 * netScale, mb.y - dt * 10.5);
+      mb.spin = Math.sin(t * 5.2) * 0.15;
+    } else if (mb.dead) { mb.y = Math.min(152, mb.y + dt * 13); mb.spin = Math.min(0.9, mb.spin + dt * 0.8); }
+    if (state.phase === "title") drawTitleScene(t, dt);
+    else drawScene(t, dt);
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+
+  /* ================= ゲーム進行 ================= */
+  /* ルーレットの出目を確率表から抽選する。
+     通常：+0/+1/+2/+3/魚が 40/30/20/5/5%（魚は FISH を返す）。
+     得意なパラメータ（state.talentKeys、隠しステータス）だけ
+     通常が 20/30/30/10/10% になる。
+     フィーバー：+0〜+6と虹色魚が初期 0/0/0/20/25/20/20/15%で、
+     回すたびに変化する現在の確率（state.feverWeights）を使う
+     （得意かどうかで変わらない。確率表の添字7が虹色魚で、
+     RAINBOW_FISH を返す）。
+     魚の回り直し：+0〜+5が 0/10/15/15/30/30%（+5でも連鎖しない。
+     得意かどうかで変わらない）。
+     虹色魚の回り直し：+3/+4/+5/+6/虹色魚が 15/15/30/30/10%
+     （虹色魚が出る限り連鎖する） */
+  function drawFromWeights(weights) {
+    var r = Math.random() * 100;
+    for (var v = 0; v < weights.length; v++) {
+      r -= weights[v];
+      if (r < 0) return v;
+    }
+    /* 浮動小数点の端数対策：確率が残っている一番大きい目を返す */
+    for (var u = weights.length - 1; u >= 0; u--) {
+      if (weights[u] > 0) return u;
+    }
+    return 0;
+  }
+  function drawSlotValue(fever, key) {
+    if (fever) {
+      var fv = drawFromWeights(state.feverWeights);
+      return fv === state.feverWeights.length - 1 ? RAINBOW_FISH : fv;
+    }
+    var weights = state.talentKeys.indexOf(key) >= 0 ? TALENT_WEIGHTS : NORMAL_WEIGHTS;
+    var v = drawFromWeights(weights);
+    return v === weights.length - 1 ? FISH : v;
+  }
+  function drawFishRespinValue() { return drawFromWeights(FISH_RESPIN_WEIGHTS); }
+  function drawRainbowRespinValue() {
+    return RAINBOW_RESPIN_VALUES[drawFromWeights(RAINBOW_RESPIN_WEIGHTS)];
+  }
+  function reelClass(v) { return v === 0 ? "plus0" : (v >= 2 ? "plus" + v : ""); }
+  /* 魚の目の絵（魚群モードの金色の魚と同じ配色）。
+     上に「+5」の文字・下に少し大きめの魚を縦に並べて、
+     止まった時の効果も分かるようにする */
+  var FISH_SVG = '<svg viewBox="0 0 24 16" aria-hidden="true">' +
+    '<polygon points="6.5,8 1.5,3 1.5,13" fill="#e8a93d" stroke="#173a4d" stroke-width="1.4" stroke-linejoin="round"/>' +
+    '<polygon points="10,4.6 13,1.6 16,4.2" fill="#e8a93d" stroke="#173a4d" stroke-width="1.2" stroke-linejoin="round"/>' +
+    '<path d="M5 8 Q10 2.6 16 3.6 Q22 4.6 23 8 Q22 11.4 16 12.4 Q10 13.4 5 8 Z" fill="#f4bc4e" stroke="#173a4d" stroke-width="1.4" stroke-linejoin="round"/>' +
+    '<ellipse cx="13.5" cy="10.2" rx="5.6" ry="2" fill="#ffe08a"/>' +
+    '<path d="M16.5 4.4 Q15 8 16.5 11.6" fill="none" stroke="#173a4d" stroke-width="1.1"/>' +
+    '<circle cx="19.4" cy="6.8" r="1.35" fill="#173a4d"/>' +
+    '<circle cx="19.9" cy="6.3" r=".45" fill="#ffffff"/>' +
+    "</svg>";
+  /* 虹色魚の目の絵（通常の魚と同じ形で、体・尾・背びれが虹色。
+     虹色グラデーションは画面側に1つ置いた #rainbowFishGrad を参照）。
+     上に「+10」・下に虹色の魚を縦に並べて、止まった時の効果も
+     分かるようにする */
+  var RAINBOW_FISH_SVG = '<svg viewBox="0 0 24 16" aria-hidden="true">' +
+    '<polygon points="6.5,8 1.5,3 1.5,13" fill="url(#rainbowFishGrad)" stroke="#173a4d" stroke-width="1.4" stroke-linejoin="round"/>' +
+    '<polygon points="10,4.6 13,1.6 16,4.2" fill="url(#rainbowFishGrad)" stroke="#173a4d" stroke-width="1.2" stroke-linejoin="round"/>' +
+    '<path d="M5 8 Q10 2.6 16 3.6 Q22 4.6 23 8 Q22 11.4 16 12.4 Q10 13.4 5 8 Z" fill="url(#rainbowFishGrad)" stroke="#173a4d" stroke-width="1.4" stroke-linejoin="round"/>' +
+    '<ellipse cx="13.5" cy="10.2" rx="5.6" ry="2" fill="rgba(255,255,255,.55)"/>' +
+    '<path d="M16.5 4.4 Q15 8 16.5 11.6" fill="none" stroke="#173a4d" stroke-width="1.1"/>' +
+    '<circle cx="19.4" cy="6.8" r="1.35" fill="#173a4d"/>' +
+    '<circle cx="19.9" cy="6.3" r=".45" fill="#ffffff"/>' +
+    "</svg>";
+  /* リールの目を表示する。数字の目は「+n」、魚の目は上に「+5」・下に魚の絵、
+     虹色魚の目は上に「+10」・下に虹色の魚の絵 */
+  function setReelFace(el, v) {
+    if (v === RAINBOW_FISH) {
+      el.reelText.innerHTML = "<b>+" + RAINBOW_FISH_VALUE + "</b>" + RAINBOW_FISH_SVG;
+      el.reelText.className = "fish-face rainbow-face";
+    } else if (v === FISH) {
+      el.reelText.innerHTML = "<b>+" + FISH_VALUE + "</b>" + FISH_SVG;
+      el.reelText.className = "fish-face";
+    } else {
+      el.reelText.textContent = "+" + v;
+      el.reelText.className = reelClass(v);
+    }
+  }
+  /* 成長度の加算は1回のルーレットにつき一度だけにするための通し番号 */
+  var spinSeq = 0, growthAppliedSpinSeq = 0;
+  /* ルーレットのタップ（通常の回転開始）。
+     フィーバー突入の判定は、成長度を伸ばすより前に行う。
+     フィーバー中でなければまず前演出の抽選を1回行う。
+     前演出確率は通常モードでは「おや…？」3%／「おやおや…？」1%／
+     「おやおやおや…？」0%（なし96%）、特殊モード中はモードごとの
+     確率（MODE_DEFS の teaseChances）になる。
+     前演出が出ても特殊モードは終了せず見た目もそのまま残り、
+     ルーレットはまだ回さず、その文言を表示して feverWait で待機する
+     （成長度もステータスも変化しない）。
+     前演出なしの場合、強い版の特殊モード中はモードが継続したまま
+     回り（突入抽選はしない）、弱い版のモード中は1回の抽選で
+     15%の確率で同じ種類の強い版に変わり（追加の生き物が少しずつ
+     入ってくる見た目で、そのスピンから表示される）、15%の確率で
+     通常モードに戻り（生き物が少しずつ去っていく見た目で、
+     次のタップから通常の前演出確率になる）、70%は弱い版のまま
+     継続する。
+     通常モードでは1回の抽選で弱い版がそれぞれ8%・強い版が
+     それぞれ1%（変化なし73%）でモードが変わることがある。
+     モードが変わった場合もそのタップのスピンは通常通り回り、
+     見た目はそのスピンから表示され、次のタップからモード中の
+     前演出確率になる。
+     ただしそのスピンでバーが満タンになってイベントに入る場合は
+     モード突入・強化・通常モードへの変化をせずイベントを
+     優先する（抽選自体をしない）。
+     フィーバー中は前演出・モードの抽選を行わず、そのまま
+     フィーバーの抽選で回る。 */
+  function spinSlots() {
+    if (state.phase !== "idle") return;
+    if (!state.fever) {
+      var modeDef = null;
+      for (var m = 0; m < MODE_DEFS.length; m++) {
+        if (MODE_DEFS[m].id === state.mode) { modeDef = MODE_DEFS[m]; break; }
+      }
+      var roll = Math.random(), acc = 0, tease = null;
+      for (var i = 0; i < FEVER_TEASES.length; i++) {
+        acc += modeDef ? modeDef.teaseChances[i] : FEVER_TEASES[i].chance;
+        if (roll < acc) { tease = FEVER_TEASES[i]; break; }
+      }
+      if (tease) {
+        /* 前演出が出てもモードは終了しない。外れた時に通常モードへ
+           戻り（生き物は滑らかに去る）、フィーバーになったら
+           フィーバー終了時に戻る。待機中はマンボウの中心の真上に
+           テキストと同じ色の「？」が出る（drawTeaseMark） */
+        state.feverTease = tease;
+        state.feverTeaseElapsed = 0;
+        setPhase("feverWait");
+        /* 促し文言は出さず前演出の文言だけ表示する。
+           この後は画面のどこをタップしても突入判定に進む
+           （オプションボタンとメニューだけは音量調整を優先）。 */
+        setMessage("<span class='" + tease.cls + "'>" + tease.text + "</span>");
+        /* まずBGMを半分に下げてから前演出の効果音を鳴らす。
+           下げ終わるまで約0.05秒待ってから鳴らし始め、
+           前演出の表示中はずっと半分のままにする
+           （再タップで判定が決まったら resolveFeverWait で戻す）。
+           音の高さは段階ごと（おやおや・おやおやおやほど高く、
+           どちらも2回連続。間隔はどちらも約0.25秒で同じ） */
+        setBgmDucked(true);
+        sfx.oya(tease.notes, tease.repeat, tease.interval, 0.05);
+        return;
+      }
+      if (state.growth + GROWTH_PER_SPIN < GROWTH_MAX) {
+        /* 前演出にならなかった時だけモードの抽選。
+           そのスピンでバーが満タンになる場合はイベント優先で
+           抽選しない（モード中の継続は afterSpin 側でイベント
+           突入時に終了する）。
+           通常モードでは1回の抽選で弱い版がそれぞれ8%・
+           強い版がそれぞれ1%（変化なし73%）。
+           弱い版のモード中は1回の抽選で15%で同じ種類の
+           強い版になり、15%で通常モードに戻り、70%は
+           弱い版のまま継続する。
+           強い版のモード中は何もしない（そのまま継続）。 */
+        if (!modeDef) {
+          var modeRoll = Math.random(), modeAcc = 0;
+          for (var k = 0; k < MODE_DEFS.length; k++) {
+            modeAcc += MODE_DEFS[k].weak ? MODE_WEAK_ENTRY_CHANCE : MODE_STRONG_ENTRY_CHANCE;
+            if (modeRoll < modeAcc) { setMode(MODE_DEFS[k].id); break; }
+          }
+        } else if (modeDef.weak) {
+          var weakRoll = Math.random();
+          if (weakRoll < MODE_UPGRADE_CHANCE) upgradeMode(modeDef.kind);
+          else if (weakRoll < MODE_UPGRADE_CHANCE + MODE_LEAVE_CHANCE) leaveMode(modeDef.id);
+        }
+      }
+    }
+    startSpin(false);
+  }
+  /* 前演出表示中のタップ（画面のどこでも可、音量ボタン除く）。
+     出た前演出ごとの確率（50%／75%／90%）で突入判定を行い、
+     成功したらフィーバーに突入してそのままフィーバーの抽選で回り
+     （特殊モード中なら見た目もそのまま残り、フィーバーが終わった
+     時に通常モードへ戻る）、失敗したらその時点で特殊モードを
+     終了して通常モードに戻し（弱い版・強い版どちらも生き物は
+     パッと消えず、弱い版から通常モードに戻る時と同じように
+     滑らかに去る）、「気のせいだった…」と表示して
+     少し待ってから通常モードの抽選で回る（そのスピンでは
+     モード突入抽選をしない）。判定した瞬間に phase が
+     feverWait から離れるので、連打で判定や回転が
+     二重に走ることはない。 */
+  function resolveFeverWait() {
+    if (state.phase !== "feverWait") return;
+    var confirmChance = state.feverTease ? state.feverTease.confirm : 0.50;
+    state.feverTease = null;
+    /* フィーバー／気のせいが決まったので、前演出中に半分に
+       下げていたBGMを元の音量に戻す */
+    setBgmDucked(false);
+    if (Math.random() < confirmChance) {
+      startSpin(true);
+    } else {
+      /* 前演出に外れた時点で通常モードに戻る。生き物は弱い版・
+         強い版どちらもパッと消えず、滑らかに去っていく
+         （魚は泳ぎ去る・クラゲは沈む・チンアナゴは砂に引っ込む） */
+      if (state.mode) leaveMode(state.mode);
+      setPhase("feverMiss");
+      setMessage("<span class='miss-text'>気のせいだった…</span>");
+      sfx.miss();
+      setTimeout(function () {
+        if (state.phase !== "feverMiss") return;
+        startSpin(false);
+      }, 900);
+    }
+  }
+  /* ルーレットを実際に回し始める。enteredFever は前演出後の
+     突入判定に成功してこの回からフィーバーに突入する場合だけ true。
+     この回の成長度上昇量をここで1つだけ確定する：フィーバー
+     突入した回・フィーバー中の回は+1、通常の回は+10。
+     確定した値だけを afterSpin で一度だけ加算するので、
+     +10と+1が両方加算されることはない。
+     フィーバーの回はここで1回と数える（突入したスピンを含み、
+     +0が出て終わる回・満タンでイベントへ進む回もその回の
+     フィーバーに含める）。最高フィーバー継続は回すたびに
+     その場で更新するので、フィーバー中に結果画面へ進んでも
+     最大が残る。 */
+  function startSpin(enteredFever) {
+    setPhase("spinning");
+    var spinId = ++spinSeq;
+    if (enteredFever) {
+      setFever(true);
+      setBgm("fever");   // フィーバー突入で「きらきら大漁」に切り替え
+      sfx.fever();
+      burst(state.manbou.x, state.manbou.y - 20,
+        ["#ffd166", "#ff8a5c", "#ff5c8a", "#ffffff"], 30);
+    }
+    var feverSpin = state.fever;
+    if (feverSpin) {
+      state.feverSpinCount += 1;
+      if (state.feverSpinCount > state.maxFeverSpinCount) {
+        state.maxFeverSpinCount = state.feverSpinCount;
+      }
+    }
+    var growthGain = feverSpin ? FEVER_GROWTH_PER_SPIN : GROWTH_PER_SPIN;
+    if (enteredFever) {
+      /* 成長度はバーだけの表示にし、+1ずつ進むことは文言に出さない */
+      setMessage("<span class='fever-text'>フィーバー！！</span><br>虹色魚は +10＆もう一回！");
+    } else if (feverSpin) {
+      setMessage("<span class='fever-text'>フィーバー中…</span>");
+    } else {
+      setMessage("成長中…");
+    }
+    var results = STAT_DEFS.map(function (def) { return drawSlotValue(feverSpin, def.key); });
+    /* フィーバー中の回転音は最終案の案2：矩形波の音程が
+       上がり下がりする高速アルペジオを60ms間隔で、
+       最後のリールが止まる2170msに合わせて0ms〜2100msの
+       36音鳴らす（突入した回もフィーバー中として鳴る）。
+       通常モードは従来通り、tickTimer 側で約0.14秒ごとに
+       tick が鳴る */
+    if (feverSpin) {
+      var arpNotes = [1047, 1319, 1568, 2093, 1568, 1319];
+      for (var b = 0; b <= 35; b++) {
+        (function (freq, ms) {
+          setTimeout(function () { sfx.spinArp(freq); }, ms);
+        })(arpNotes[b % arpNotes.length], b * 60);
+      }
+    }
+    var tickCount = 0;
+    var tickTimer = setInterval(function () {
+      tickCount++;
+      if (!feverSpin && tickCount % 2 === 0) sfx.tick();
+      STAT_DEFS.forEach(function (def, i) {
+        if (!slotEls[def.key].reel.classList.contains("spinning")) return;
+        setReelFace(slotEls[def.key], drawSlotValue(feverSpin, def.key));
+      });
+    }, 70);
+    STAT_DEFS.forEach(function (def) {
+      slotEls[def.key].reel.classList.remove("stopped", "zero", "fish", "rainbow-fish");
+      slotEls[def.key].reel.classList.add("spinning");
+    });
+
+    STAT_DEFS.forEach(function (def, i) {
+      setTimeout(function () {
+        var el = slotEls[def.key];
+        el.reel.classList.remove("spinning");
+        el.reel.classList.add("stopped");
+        var v = results[i];
+        var isFish = v === FISH;
+        var isRainbow = v === RAINBOW_FISH;
+        el.reel.classList.toggle("zero", v === 0);
+        el.reel.classList.toggle("fish", isFish);
+        el.reel.classList.toggle("rainbow-fish", isRainbow);
+        setReelFace(el, v);
+        /* 魚は止まった時点でそのステータスに+5、虹色魚は+10する。
+           もう一回回るのは5つ全部止まった後
+           （下の respinFish / respinRainbowFish） */
+        var gain = isFish ? FISH_VALUE : (isRainbow ? RAINBOW_FISH_VALUE : v);
+        state.stats[def.key] += gain;
+        refreshStats(gain > 0 ? def.key : null);
+        sfx.stop(gain);
+        if (i === STAT_DEFS.length - 1) {
+          clearInterval(tickTimer);
+          var fishIdx = [], rainbowIdx = [];
+          results.forEach(function (r, j) {
+            if (r === FISH) fishIdx.push(j);
+            if (r === RAINBOW_FISH) rainbowIdx.push(j);
+          });
+          if (feverSpin && rainbowIdx.length) {
+            /* 虹色魚の目を見せてから、虹色魚が出たリールだけ回り直す。
+               本回転で+0が出ていても、フィーバー終了は回り直しが
+               終わった後の afterSpin で行う */
+            setTimeout(function () { respinRainbowFish(rainbowIdx, results, growthGain, spinId); }, 700);
+          } else if (!feverSpin && fishIdx.length) {
+            /* 魚の目を見せてから、魚が出たリールだけ回り直す */
+            setTimeout(function () { respinFish(fishIdx, results, growthGain, spinId); }, 700);
+          } else {
+            setTimeout(function () { afterSpin(feverSpin, results, growthGain, spinId); }, 420);
+          }
+        }
+      }, 650 + i * 380);
+    });
+  }
+
+  /* 魚が出たリールの回り直し。5つのリールが全部止まった後に、
+     魚が出たリールだけ（複数出たら全部）もう一回回る。
+     確率は+0〜+5が 0/10/15/15/30/30%で、ここで出た+5は
+     普通の+5として連鎖しない。成長度は増やさず、前演出・
+     モード変化の抽選もしない。回り終わったら通常のスピンと
+     同じ afterSpin へ進む（成長度はそこで一度だけ加算され、
+     バーが満タンなら回り直しの結果を含めてイベントへ進む） */
+  function respinFish(fishIdx, results, growthGain, spinId) {
+    setMessage("<span class='hl'>魚が出た！</span> +" + FISH_VALUE + "<br>もう一回まわそう！");
+    burst(state.manbou.x, state.manbou.y - 16, ["#ffd166", "#ffe08a", "#ffffff"], 14);
+    var respinResults = fishIdx.map(function () { return drawFishRespinValue(); });
+    var tickCount = 0;
+    var tickTimer = setInterval(function () {
+      tickCount++;
+      if (tickCount % 2 === 0) sfx.tick();
+      fishIdx.forEach(function (idx) {
+        var el = slotEls[STAT_DEFS[idx].key];
+        if (!el.reel.classList.contains("spinning")) return;
+        setReelFace(el, drawFishRespinValue());
+      });
+    }, 70);
+    fishIdx.forEach(function (idx) {
+      var el = slotEls[STAT_DEFS[idx].key];
+      el.reel.classList.remove("stopped", "zero", "fish", "rainbow-fish");
+      el.reel.classList.add("spinning");
+    });
+    fishIdx.forEach(function (idx, k) {
+      setTimeout(function () {
+        var def = STAT_DEFS[idx];
+        var el = slotEls[def.key];
+        el.reel.classList.remove("spinning");
+        el.reel.classList.add("stopped");
+        var v = respinResults[k];
+        el.reel.classList.toggle("zero", v === 0);
+        setReelFace(el, v);
+        results[idx] = v;   // afterSpin 側の判定用に最終結果へ差し替える
+        state.stats[def.key] += v;
+        refreshStats(v > 0 ? def.key : null);
+        sfx.stop(v);
+        if (k === fishIdx.length - 1) {
+          clearInterval(tickTimer);
+          setTimeout(function () { afterSpin(false, results, growthGain, spinId); }, 420);
+        }
+      }, 650 + k * 380);
+    });
+  }
+
+  /* 虹色魚が出たリールの回り直し。5つのリールが全部止まった後に、
+     虹色魚が出たリールだけ（複数出たら全部）もう一回回る。
+     出目は+3/+4/+5/+6/虹色魚が 15/15/30/30/10%で、虹色魚が
+     また出たらそのステータスに+10してさらに回り直し、
+     出る限り連鎖する。成長度は増やさず、フィーバー確率の
+     上昇も進めない（上昇は本回転1回につき afterSpin で1回だけ）。
+     連鎖が終わったら通常のフィーバースピンと同じ afterSpin へ
+     進む（成長度+1はそこで一度だけ加算され、本回転で+0が
+     出ていた場合のフィーバー終了もそこで行う） */
+  function respinRainbowFish(rainbowIdx, results, growthGain, spinId) {
+    setMessage("<span class='hl'>虹色魚が出た！</span> +" + RAINBOW_FISH_VALUE + "<br>もう一回まわそう！");
+    burst(state.manbou.x, state.manbou.y - 16,
+      ["#ff5c5c", "#ff9f43", "#ffd166", "#57c785", "#4fc3e8", "#b18cff"], 18);
+    var respinResults = rainbowIdx.map(function () { return drawRainbowRespinValue(); });
+    /* 回転音はフィーバー中と同じ高速アルペジオを、
+       最後のリールが止まる時刻に合わせて鳴らす */
+    var arpNotes = [1047, 1319, 1568, 2093, 1568, 1319];
+    var lastStopMs = 650 + (rainbowIdx.length - 1) * 380;
+    for (var b = 0; b * 60 <= lastStopMs; b++) {
+      (function (freq, ms) {
+        setTimeout(function () { sfx.spinArp(freq); }, ms);
+      })(arpNotes[b % arpNotes.length], b * 60);
+    }
+    var tickTimer = setInterval(function () {
+      rainbowIdx.forEach(function (idx) {
+        var el = slotEls[STAT_DEFS[idx].key];
+        if (!el.reel.classList.contains("spinning")) return;
+        setReelFace(el, drawRainbowRespinValue());
+      });
+    }, 70);
+    rainbowIdx.forEach(function (idx) {
+      var el = slotEls[STAT_DEFS[idx].key];
+      el.reel.classList.remove("stopped", "zero", "fish", "rainbow-fish");
+      el.reel.classList.add("spinning");
+    });
+    rainbowIdx.forEach(function (idx, k) {
+      setTimeout(function () {
+        var def = STAT_DEFS[idx];
+        var el = slotEls[def.key];
+        el.reel.classList.remove("spinning");
+        el.reel.classList.add("stopped");
+        var v = respinResults[k];
+        var isRainbow = v === RAINBOW_FISH;
+        el.reel.classList.toggle("rainbow-fish", isRainbow);
+        setReelFace(el, v);
+        results[idx] = v;   // afterSpin 側の判定用に最終結果へ差し替える
+        var gain = isRainbow ? RAINBOW_FISH_VALUE : v;
+        state.stats[def.key] += gain;
+        refreshStats(def.key);
+        sfx.stop(gain);
+        if (k === rainbowIdx.length - 1) {
+          clearInterval(tickTimer);
+          var nextIdx = rainbowIdx.filter(function (idx2, k2) {
+            return respinResults[k2] === RAINBOW_FISH;
+          });
+          if (nextIdx.length) {
+            /* 虹色魚がまた出たリールだけ、さらに回り直す（連鎖） */
+            setTimeout(function () { respinRainbowFish(nextIdx, results, growthGain, spinId); }, 700);
+          } else {
+            setTimeout(function () { afterSpin(true, results, growthGain, spinId); }, 420);
+          }
+        }
+      }, 650 + k * 380);
+    });
+  }
+
+  function afterSpin(feverSpin, results, growthGain, spinId) {
+    /* 成長度は、フィーバー判定の直後に確定した growthGain
+       （フィーバーなら+1、通常なら+10のどちらか一方）だけを
+       この回につき一度だけ加算する */
+    if (spinId <= growthAppliedSpinSeq) return;
+    growthAppliedSpinSeq = spinId;
+    state.growth = Math.min(GROWTH_MAX, state.growth + growthGain);
+    /* フィーバー中にどれか1つでも+0が出たら、その回でフィーバー終了。
+       その回の抽選・成長度+1はフィーバーのまま適用済みで、
+       次の回から通常モードに戻る。フィーバー中も残っていた
+       特殊モードも、フィーバー終了のこの時点で終了する */
+    var feverEnded = feverSpin && results.indexOf(0) >= 0;
+    if (feverEnded) { setFever(false); clearMode(); }
+    /* フィーバー終了で「のんびり波」に戻る。ただしこの回でバーが
+       満タンになってイベントへ進む場合は、「ピンチの予感…」の
+       待機中は今流れているBGMを半分の音量のままにし、タップして
+       イベントに進んだ時に「迫る影」へ直接切り替える */
+    if (feverEnded && state.growth < GROWTH_MAX) setBgm("normal");
+    refreshHud();
+    /* フィーバーが終わった回は、ルーレット終了後の音の代わりに
+       「気のせいだった…」と同じ音 sfx.miss を鳴らす
+       （両方重ねると聞き取りにくいので置き換える） */
+    if (feverEnded) sfx.miss();
+    else sfx.growth();
+    burst(state.manbou.x, state.manbou.y - 16, ["#ffd166", "#ffffff", "#8fe3a8"], 18);
+
+    if (state.growth >= GROWTH_MAX) {
+      /* フィーバー中の+1で満タンになっても通常通りイベントへ進み、
+         フィーバーはここでリセットされる。フィーバー中も残って
+         いた特殊モードもフィーバー終了のこの時点で終了する
+         （フィーバーでない通常回転で満タンになった場合は、
+         従来通り試練イベント突入時点で終了する） */
+      setFever(false);
+      if (feverSpin) clearMode();
+      var ev = drawEvent(state.lap);
+      if (ev) {
+        /* バーが満タンになったら「ピンチの予感…」と表示して
+           待機する。待機中は今流れているBGMを半分の音量にし、
+           マンボウは真ん中のまま。自動では進まず、オプション
+           ボタン以外をもう一回タップしたらイベントに進む
+           （resolveEventWait）。その時にマンボウがイベント位置へ
+           滑らかに移動し、イベントBGM「迫る影」が通常音量で
+           流れる。待機中は eventWait なのでルーレットは回らない。 */
+        state.pendingEvent = ev;
+        setPhase("eventWait");
+        setMessage("<span class='pinch-text'>ピンチの予感…</span>");
+        setBgmDucked(true);
+        return;
+      }
+      /* イベントに入る場合は startEvent でモード終了。
+         イベントが無い満タン（クリア等）でもモードは持ち越さない */
+      clearMode();
+      if (state.lap >= MAX_LAP && !state.cleared) {
+        state.cleared = true;
+        refreshHud();
+        setPhase("clear");
+        setMessage("おとなになった！");
+        setBgm("clear");   // クリア時は「ノリノリ海流」
+        sfx.clear();
+        burst(state.manbou.x, state.manbou.y - 24, ["#ffd166", "#ff8a5c", "#5fd4e8", "#8fe3a8", "#ffffff"], 42);
+        setTimeout(showClear, 1300);
+        return;
+      }
+      advanceLap();   // イベントのない周はそのまま次周へ（将来用）
+    }
+    /* フィーバー継続中は次の回の確率へ進める（+0・+5・+6・虹色魚が上昇。
+       虹色魚の回り直しでは進めず、本回転1回につきここで1回だけ）。
+       フィーバー終了・イベント到達でリセット済みの場合は進めない */
+    if (feverSpin && !feverEnded && state.fever) advanceFeverWeights();
+    setPhase("idle");
+    if (feverEnded) {
+      setMessage("フィーバー終了…<br>もう一回まわそう！");
+    } else if (state.fever) {
+      setMessage("<span class='fever-text'>フィーバー中！</span><br>もう一回まわそう！");
+    } else {
+      setMessage(WAIT_MSG);
+    }
+  }
+
+  /* 「ピンチの予感…」の待機中にタップされたらイベントに進む。
+     半分に下げていたBGMを元の音量に戻してから startEvent するので、
+     イベントBGM「迫る影」は通常音量（スライダーの約70%）で流れ、
+     マンボウもこの時点からイベント位置へ滑らかに移動する。
+     phase が eventWait から離れるので連打で二重に進まない。 */
+  function resolveEventWait() {
+    if (state.phase !== "eventWait" || !state.pendingEvent) return;
+    var ev = state.pendingEvent;
+    state.pendingEvent = null;
+    setBgmDucked(false);
+    startEvent(ev);
+  }
+
+  function startEvent(ev) {
+    clearMode();   // 試練イベントに入った時点でモード終了
+    state.currentEvent = ev;
+    var hz = state.hazard;
+    hz.active = true;
+    hz.kind = ev.id;
+    hz.mode = "in";
+    hz.alpha = 1;
+    hz.progress = 0;
+    hz.tilt = 0;
+    if (ev.id === "orca") { hz.x = 400; hz.y = 78; }
+    else if (ev.id === "current") { hz.x = 305; hz.y = 84; }
+    else if (ev.id === "hook") { hz.x = 58; hz.y = 14; }
+    else if (ev.id === "parasite") { hz.x = state.manbou.x; hz.y = state.manbou.y; hz.alpha = 0; }
+    else if (ev.id === "ship") { hz.x = 155; hz.y = -12; }
+    else if (ev.id === "lost") { hz.x = 0; hz.y = 0; hz.alpha = 0; }
+    else if (ev.id === "jelly") { hz.x = -58; hz.y = 0; }
+    else if (ev.id === "redtide") { hz.x = 252; hz.y = state.manbou.y; hz.alpha = 0; }
+    else if (ev.id === "net") { hz.x = 288; hz.y = 0; }
+    textWindowEl.classList.add("danger");
+    ev.statKeys.forEach(function (key) { slotEls[key].root.classList.add("highlight"); });
+    setBgm("event");   // イベント突入で「迫る影」に切り替え
+    setPhase("event");
+    /* イベント発生時の文言は必ず3行に分ける:
+       「（イベント文）」／「（ステータス名を「と」でつないだもの）で」／
+       「乗り切れるか？」。3ステータスのイベントでは
+       「ちからとかしこさとけんこうで」の形になる。 */
+    var statNamesHtml = ev.statNames.map(function (name) {
+      return "<span class='hl'>" + name + "</span>";
+    }).join("と");
+    setMessage(
+      "<span class='event-title'>" + ev.title + "</span>" +
+      "<span class='event-sub'>" + statNamesHtml + "で</span>" +
+      "<span class='event-sub'>乗り切れるか？</span>" +
+      "<button type='button' class='tap-prompt'>▼ タップして ダイスを ふる！</button>"
+    );
+    sfx.alarm();
+    state.shake = 5;
+  }
+
+  /* 計算式の表示。ステータス名は頭文字1文字（例: か10）。
+     ダイスを振っている間は sum / width に null を渡して「？」で出す。
+     範囲（1〜600等）は表示しない（判定バーの目盛りで示す）。 */
+  function formulaHtml(ev, sum, width) {
+    var terms = ev.statKeys.map(function (key, i) {
+      return ev.statNames[i].charAt(0) + "<span class='hl'>" + state.stats[key] + "</span>";
+    }).join("＋");
+    return "（" + terms + "）÷" + ev.statKeys.length + " × ダイス合計 <span class='hl'>" +
+      (sum === null ? "？" : sum) + "</span> ＝ <span class='hl result'>" +
+      (width === null ? "？" : width) + "</span>";
+  }
+  /* 判定バーの目盛り：最大値（range）の4分の1ごとに区切り、
+     その位置に数値も小さく振る（常に4つだけ。左端の0には付けない）。
+     例：1周目 最大100→25/50/75/100、2周目 最大300→75/150/225/300、
+     3周目 最大600→150/300/450/600、4周目 最大1000→250/500/750/1000。
+     「もっと生きのこる！」で続けた周も同じく4等分する。 */
+  function renderZoneTicks(range) {
+    var ticksEl = $("zoneTicks");
+    ticksEl.innerHTML = "";
+    [range / 4, range / 2, range * 3 / 4, range].forEach(function (value) {
+      var tick = document.createElement("span");
+      tick.className = "zone-tick" + (value === range ? " at-end" : "");
+      tick.style.left = (value / range * 100) + "%";
+      var label = document.createElement("span");
+      label.className = "zone-tick-label";
+      label.textContent = value;
+      tick.appendChild(label);
+      ticksEl.appendChild(tick);
+    });
+  }
+
+  /* 判定バーを表示時点の初期状態に戻す：カーソルは左端（判定値0）、
+     緑の成功エリアは幅0。前回の判定の残りがアニメーションで
+     縮んで見えないよう、遷移を切って即座に0にする。 */
+  function resetJudgeBar(showCursor) {
+    var fill = $("zoneFill"), cursor = $("judgeCursor");
+    fill.style.transition = "none";
+    fill.style.width = "0%";
+    cursor.style.left = "0%";
+    cursor.classList.toggle("show", !!showCursor);
+    void fill.offsetWidth;   // 幅0を即時反映してから遷移を戻す
+    fill.style.transition = "";
+  }
+
+  function rollDice() {
+    var ev = state.currentEvent;
+    setPhase("dice");
+    setTextMode("dice");
+    /* 振っている間も計算式を出し、ダイス合計と結果は「？」にする。
+       3ステータスのイベントは式が長いので少し小さな文字にする */
+    $("formula").classList.toggle("compact", ev.statKeys.length > 2);
+    $("formula").innerHTML = formulaHtml(ev, null, null);
+    renderZoneTicks(ev.range);
+    $("judgeLine").innerHTML = "";
+    /* バーが表示された時点ではカーソルは左端（判定値0）に置き、
+       成功エリアも幅0から始める（ダイスが止まるまではそのまま） */
+    resetJudgeBar(true);
+    diceEls.forEach(function (el) { el.classList.remove("landed"); el.classList.add("rolling"); });
+
+    var dice = [0, 0, 0].map(function () { return 1 + Math.floor(Math.random() * 6); });
+    var rollTimer = setInterval(function () {
+      sfx.dice();
+      diceEls.forEach(function (el) {
+        if (el.classList.contains("rolling")) drawDie(el, 1 + Math.floor(Math.random() * 6));
+      });
+    }, 80);
+
+    /* ダイスが止まるまでの時間は2秒。3つのダイスが順に止まる
+       演出はそのままで、最後のダイスが止まるまで約2.0秒
+       （930 + i*540ms、最後は2010ms）。 */
+    dice.forEach(function (v, i) {
+      setTimeout(function () {
+        diceEls[i].classList.remove("rolling");
+        diceEls[i].classList.add("landed");
+        drawDie(diceEls[i], v);
+        sfx.land();
+        if (i === 2) {
+          clearInterval(rollTimer);
+          setTimeout(function () { judgeEvent(ev, dice); }, 650);
+        }
+      }, 930 + i * 540);
+    });
+  }
+
+  function judgeEvent(ev, dice) {
+    setPhase("judging");
+    var sum = dice[0] + dice[1] + dice[2];
+    var statTotal = ev.statKeys.reduce(function (total, key) {
+      return total + state.stats[key];
+    }, 0);
+    // 成功の幅＝（判定ステータスの合計）÷（ステータスの数）× ダイス合計（小数点以下切り捨て）
+    var width = Math.floor(statTotal / ev.statKeys.length * sum);
+    var range = ev.range;                   // 判定の幅（1〜range）
+    // ダイスが止まったら計算式に数値を入れる（範囲表示は付けない）
+    $("formula").innerHTML = formulaHtml(ev, sum, width);
+    /* 成功エリアは幅0から、計算された成功の幅（width/range）まで
+       伸びていく。伸びる速さは成功の幅の数値ではなくバーの長さに
+       対して一定で、バー全体の長さ分を約1秒で伸びる速さにする
+       （成功エリアがバーの半分なら約0.5秒、全体なら約1秒）。
+       width>=range なら全体が成功エリア。
+       カーソルは成功エリアが伸び終わるまで左端（判定値0）で静止し、
+       伸び終わってから動き出す。 */
+    var fraction = Math.min(1, width / range);
+    var growMs = fraction * 1000;
+    var fill = $("zoneFill");
+    fill.style.transition = "width " + growMs + "ms steps(" +
+      Math.max(1, Math.round(fraction * 36)) + ")";
+    fill.style.width = (fraction * 100) + "%";
+    sfx.growth();
+
+    // 判定位置は1〜rangeの抽選。カーソルは往復しながら減速してその位置で止まる。
+    var judge = 1 + Math.floor(Math.random() * range);
+    var target = (judge - 0.5) / range * 100;  // バー上の停止位置。judge<=width なら成功ゾーン内
+    var ok = judge <= width;
+    var cursor = $("judgeCursor");
+    cursor.style.left = "0%";
+    cursor.classList.add("show");
+    $("judgeLine").innerHTML = "判定中…";
+    var total = 400 + target;              // 2往復してから判定位置で停止
+    /* カーソルが往復しながら減速して止まるまでの時間は
+       従来約2.85秒の約1.5倍＝約4.3秒（4275ms）で、
+       成功エリアの伸長が終わってカーソルが動き出してから数える。
+       停止位置の抽選と成功／失敗の判定は従来通り。 */
+    var dur = 4275, start = null, lastTick = 0;
+    function step(now) {
+      if (start === null) start = now;
+      var p = Math.min(1, (now - start) / dur);
+      var eased = 1 - Math.pow(1 - p, 3);  // だんだん遅くなる
+      var m = (total * eased) % 200;
+      var pos = m <= 100 ? m : 200 - m;
+      cursor.style.left = pos + "%";
+      if (now - lastTick > 95 && p < 1) { lastTick = now; sfx.judge(); }
+      if (p < 1) {
+        requestAnimationFrame(step);
+      } else {
+        cursor.style.left = target + "%";
+        sfx.land();
+        $("judgeLine").innerHTML = ok
+          ? "<span class='ok'>成功</span>"
+          : "<span class='ng'>失敗</span>";
+        setTimeout(function () { resolveEvent(ev, ok); }, 950);
+      }
+    }
+    /* 成功エリアが伸び終わってからカーソルを動かし始める */
+    setTimeout(function () { requestAnimationFrame(step); }, growMs);
+  }
+
+  function resolveEvent(ev, ok) {
+    state.doneEventLaps[ev.lap] = true;
+    ev.statKeys.forEach(function (key) { slotEls[key].root.classList.remove("highlight"); });
+    if (ok) {
+      state.hazard.mode = "leave";
+      state.hazard.progress = 0;
+      if (ev.id === "orca" || ev.id === "current" || ev.id === "lost" || ev.id === "redtide") state.manbou.dash = 0.85;
+      // 漁網の成功時はマンボウはその場にいて、網の方が右斜め上に引き上げられて去る
+      if (ev.id === "jelly") { state.manbou.jellyEat = "jelly"; state.manbou.jellyT = 0; }
+      burst(state.manbou.x - 10, state.manbou.y, ["#ffffff", "#bdeaff", "#ffd166"], 30);
+      sfx.success();
+      if (ev.lap >= MAX_LAP && !state.cleared) {
+        // 10周目の突破（初回のみ）：10歳・おとなになってクリア画面へ。
+        // 「もっと生きのこる！」で続けた11周目以降は cleared が
+        // true のままなのでここには入らず、下の通常の次周へ進む。
+        // 11周目以降を突破しても特別な表示は出さない。
+        state.cleared = true;
+        setFever(false);
+        refreshHud();
+        setPhase("clear");
+        setTimeout(function () {
+          setTextMode("message");
+          textWindowEl.classList.remove("danger");
+          setMessage("おとなになった！");
+          setBgm("clear");   // クリア時は「ノリノリ海流」（クリア画面でもそのまま）
+          sfx.clear();
+          burst(state.manbou.x, state.manbou.y - 24, ["#ffd166", "#ff8a5c", "#5fd4e8", "#8fe3a8", "#ffffff"], 42);
+          setTimeout(showClear, 1100);
+        }, 1500);
+      } else {
+        setPhase("resolving");
+        setBgm("normal");   // イベント成功で「のんびり波」に戻る
+        advanceLap();   // バーを0に戻して二段階大きくなる
+        setTimeout(function () {
+          setTextMode("message");
+          textWindowEl.classList.remove("danger");
+          setMessage(WAIT_MSG);
+          setPhase("idle");
+        }, 1500);
+      }
+    } else {
+      setPhase("over");
+      setFever(false);
+      state.hazard.mode = "lunge";
+      state.hazard.progress = 0;
+      state.shake = 11;
+      sfx.fail();
+      if (ev.id === "ship") {
+        // 船が進んで巨大スクリューがマンボウに届くまで少し間を置き、
+        // 轢かれた瞬間に回転しながら流され始める。その後オーバーレイ。
+        setTimeout(function () {
+          state.manbou.dead = true;
+          state.manbou.runOver = true;
+          state.shake = 12;
+          burst(state.manbou.x, state.manbou.y, ["#ff8f8f", "#ffffff", "#bdeaff"], 30);
+        }, 820);
+        setTimeout(showGameOver, 2450);
+      } else if (ev.id === "current") {
+        // 渦潮が巨大化してマンボウを巻き込み、グルグル回しながら
+        // 流していく。その後オーバーレイ。
+        state.hazard.tx = state.manbou.x;
+        state.hazard.ty = state.manbou.y;
+        setTimeout(function () {
+          state.manbou.dead = true;
+          state.manbou.swirl = true;
+          state.manbou.swirlT = 0;
+          state.manbou.swirlAng = 0;
+          state.shake = 10;
+          burst(state.manbou.x, state.manbou.y, ["#ffffff", "#bdeaff", "#5fc3e8"], 30);
+        }, 600);
+        setTimeout(showGameOver, 2650);
+      } else if (ev.id === "hook") {
+        // 餌に食いついて釣り針だけを飲み込み、その後糸に引かれて
+        // ゆっくり釣り上げられていく（釣竿は引き込まない）。
+        state.manbou.bite = true;
+        setTimeout(function () {
+          state.manbou.bite = false;
+          state.manbou.gulp = true;
+          burst(state.manbou.x - 24, state.manbou.y, ["#ffffff", "#bdeaff", "#f28bb4"], 18);
+        }, HOOK_BITE_P * 1000);
+        setTimeout(function () {
+          state.manbou.gulp = false;
+          state.manbou.reeled = true;
+          state.manbou.reelT = 0;
+          burst(state.manbou.x - 20, state.manbou.y, ["#ffffff", "#bdeaff"], 14);
+        }, HOOK_LIFT_P * 1000);
+        setTimeout(function () {
+          state.manbou.dead = true;
+          state.shake = 6;
+        }, 3250);
+        setTimeout(showGameOver, 3650);
+      } else if (ev.id === "lost") {
+        // 暗い海の奥へ泳いでいって見えなくなる。その後オーバーレイ。
+        state.manbou.lostAway = true;
+        setTimeout(function () { state.manbou.dead = true; }, 1900);
+        setTimeout(showGameOver, 2550);
+      } else if (ev.id === "jelly") {
+        // ビニール袋の方を食べてしまい、その後沈んでいく。
+        state.manbou.jellyEat = "bag";
+        state.manbou.jellyT = 0;
+        setTimeout(function () {
+          state.manbou.dead = true;
+          state.shake = 8;
+          burst(state.manbou.x - 16, state.manbou.y, ["#ff8f8f", "#ffffff", "#bdeaff"], 22);
+        }, 1150);
+        setTimeout(showGameOver, 2400);
+      } else if (ev.id === "redtide") {
+        // 赤い海に飲まれて力尽き、赤い海の中で沈んでいく。その後オーバーレイ。
+        setTimeout(function () {
+          state.manbou.dead = true;
+          state.shake = 8;
+          burst(state.manbou.x, state.manbou.y, ["#ff8f8f", "#ffb59a", "#ffffff"], 26);
+        }, 750);
+        setTimeout(showGameOver, 2600);
+      } else if (ev.id === "net") {
+        // 網に絡まって包まれ、そのまま引き上げられていく。その後オーバーレイ。
+        setTimeout(function () {
+          state.manbou.netted = true;
+          burst(state.manbou.x, state.manbou.y, ["#ffffff", "#e6efe4", "#bdeaff"], 22);
+        }, 620);
+        setTimeout(function () {
+          state.manbou.dead = true;
+          state.shake = 8;
+        }, 1500);
+        setTimeout(showGameOver, 3200);
+      } else {
+        setTimeout(function () {
+          state.manbou.dead = true;
+          burst(state.manbou.x, state.manbou.y, ["#ff8f8f", "#ffffff", "#bdeaff"], 26);
+        }, 420);
+        setTimeout(showGameOver, 1750);
+      }
+    }
+  }
+
+
+  /* タイトル画面下部の記録。ゲームオーバー／クリアのたびに
+     そのプレイの年齢・総ステータス・最高フィーバー継続と
+     比べて更新する（「もっと生きのこる！」で続けた場合は
+     クリア時点で一度更新し、後のゲームオーバーでさらに
+     更新される）。記録がまだ無い時は0表示。
+     記録は localStorage に保存し、最初に開いた時に読み込むので、
+     閉じて開き直しても残る。保存先が使えない環境（プライベート
+     モード等で例外になる場合）では、その場の表示だけは従来通り
+     更新し、ゲーム自体は止めない。 */
+  var RECORDS_KEY = "manbouyu-cheng:best-records:v1";
+  function sanitizeRecord(value) {
+    var n = Math.floor(Number(value));
+    return isFinite(n) && n > 0 ? n : 0;
+  }
+  function loadRecords() {
+    var records = { years: 0, total: 0, fever: 0 };
+    try {
+      var raw = window.localStorage.getItem(RECORDS_KEY);
+      if (!raw) return records;
+      var parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== "object") return records;
+      records.years = sanitizeRecord(parsed.years);
+      records.total = sanitizeRecord(parsed.total);
+      records.fever = sanitizeRecord(parsed.fever);
+    } catch (e) { /* 保存先が使えない時は0から始める */ }
+    return records;
+  }
+  function saveRecords() {
+    try {
+      window.localStorage.setItem(RECORDS_KEY, JSON.stringify(bestRecords));
+    } catch (e) { /* 保存できなくても表示とゲームは続ける */ }
+  }
+  var bestRecords = loadRecords();
+  function totalStats() {
+    return STAT_DEFS.reduce(function (sum, def) { return sum + state.stats[def.key]; }, 0);
+  }
+  function updateRecords() {
+    /* 最高年齢は結果画面の「○歳まで生きのこった！」と同じ年齢
+       （currentAge）で比べる。保存先の years は従来の記録と
+       同じ場所を使い、数値はそのまま引き継ぐ */
+    bestRecords.years = Math.max(bestRecords.years, currentAge());
+    bestRecords.total = Math.max(bestRecords.total, totalStats());
+    bestRecords.fever = Math.max(bestRecords.fever, state.maxFeverSpinCount);
+    saveRecords();
+    renderRecords();
+  }
+  function renderRecords() {
+    $("recordYears").textContent = bestRecords.years + "歳";
+    $("recordTotal").textContent = bestRecords.total;
+    $("recordFever").textContent = bestRecords.fever;
+  }
+  function fillStats(el) {
+    el.innerHTML = "";
+    STAT_DEFS.forEach(function (def) {
+      var d = document.createElement("div");
+      d.className = "rs";
+      d.style.setProperty("--c", def.color);
+      d.innerHTML = '<div class="rs-name">' + def.name + '</div><div class="rs-val">' + state.stats[def.key] + "</div>";
+      el.appendChild(d);
+    });
+  }
+  /* 生きのこった年齢を結果画面に出す（ゲームオーバー・クリア共通）。
+     段階表示と同じ年齢（currentAge）で、1周目で失敗したら
+     「0歳まで生きのこった！」、10周クリアで「10歳まで生きのこった！」 */
+  function fillYears() {
+    $("resultYears").innerHTML = "<b>" + currentAge() + "</b>歳まで生きのこった！";
+  }
+  /* 総ステータス（5つの合計）を結果画面に出す
+     （ゲームオーバー・クリア共通、最終ステータスの下）。 */
+  function fillTotal() {
+    var total = totalStats();
+    var totalEl = $("resultTotal");
+    totalEl.innerHTML = "総ステータス <b>" + total + "</b>";
+    totalEl.classList.add("show");
+  }
+  /* 最高フィーバー継続を総ステータスの下に出す
+     （ゲームオーバー・クリア共通）。1回のフィーバーで回した
+     回数（突入したスピンを含む）の、このプレイでの最大。
+     フィーバーに一度も入らなかったプレイ（最大0）では
+     表示しない。「もっと生きのこる！」で続けた場合は
+     そのまま累積し、最大は更新され続ける（消えるのは
+     リトライの resetState の時だけ）。 */
+  function fillFeverMax() {
+    var feverEl = $("resultFever");
+    if (state.maxFeverSpinCount > 0) {
+      feverEl.innerHTML = "最高フィーバー継続 <b>" + state.maxFeverSpinCount + "</b>";
+      feverEl.classList.add("show");
+    } else {
+      feverEl.innerHTML = "";
+      feverEl.classList.remove("show");
+    }
+  }
+  function showClear() {
+    setFever(false);   // フィーバーと確率は初期値にリセット
+    setBgm("clear");   // クリア画面は「ノリノリ海流」（再生中ならそのまま）
+    updateRecords();   // タイトル画面の記録を更新
+    $("resultCard").classList.remove("over");
+    $("resultTitle").textContent = "おとなになった！";
+    $("resultSub").innerHTML = "立派なマンボウになった！";
+    fillYears();
+    fillStats($("resultStats"));
+    fillTotal();
+    fillFeverMax();
+    /* クリア時のみ、「もういっかい」の上に
+       「もっと生きのこる！」ボタンを出す */
+    $("continueBtn").classList.add("show");
+    $("overlay").classList.remove("peek");
+    $("overlay").classList.add("show");
+  }
+  function showGameOver() {
+    setFever(false);   // フィーバーと確率は初期値にリセット
+    setBgm("gameover");   // ゲームオーバー画面で「深海の鼓動」に切り替え
+                          // （失敗演出の間は「迫る影」のまま）
+    updateRecords();   // タイトル画面の記録を更新
+    $("resultCard").classList.add("over");
+    $("resultTitle").textContent = "ゲームオーバー";
+    $("resultSub").innerHTML = state.currentEvent ? state.currentEvent.over : "";
+    fillYears();
+    fillStats($("resultStats"));
+    fillTotal();
+    fillFeverMax();
+    /* ゲームオーバー時は「もっと生きのこる！」を出さない */
+    $("continueBtn").classList.remove("show");
+    $("overlay").classList.remove("peek");
+    $("overlay").classList.add("show");
+  }
+  /* 「もっと生きのこる！」：クリア画面を閉じて、ステータス・
+     サイズ・段階表示（おとな）はそのままに次の周（11周目）から
+     続きを遊ぶ。成長度バーは0に戻り、通常の周回
+     （ルーレット→満タンで「ピンチの予感…」→タップでイベント）になる。
+     以後はゲームオーバーになるまで無制限に継続し、
+     11周目以降を突破しても特別な表示は出ない。 */
+  function continueGame() {
+    $("overlay").classList.remove("show", "peek");
+    $("continueBtn").classList.remove("show");
+    state.currentEvent = null;
+    state.pendingEvent = null;
+    state.hazard.active = false;
+    state.hazard.mode = "wait";
+    var mb = state.manbou;
+    mb.dead = false; mb.dash = 0; mb.spin = 0; mb.runOver = false;
+    mb.swirl = false; mb.bite = false; mb.gulp = false;
+    mb.reeled = false; mb.netted = false; mb.lostAway = false; mb.jellyEat = null;
+    mb.alpha = 1; mb.scaleMul = 1;
+    STAT_DEFS.forEach(function (def) {
+      slotEls[def.key].root.classList.remove("highlight");
+    });
+    setTextMode("message");
+    textWindowEl.classList.remove("danger");
+    setBgm("normal");   // 「もっと生きのこる！」で「のんびり波」に戻る
+    advanceLap();   // 次の周へ（バー0、段階表示は「おとな」のまま）
+    setMessage(WAIT_MSG);
+    setPhase("idle");
+  }
+
+
+  /* 最初に開いた時だけ true。「TAP TO START」を被せて、最初の
+     タップではタイトルBGMだけを鳴らし始めてタイトル画面のままに
+     する。一度タップされたら false になり、「もういっかい」で
+     戻ったタイトルには被せず1タップでゲーム開始になる。
+     ページを開き直すとまた最初から被せる（resetGame では
+     リセットしない） */
+  var awaitingFirstTap = true;
+  /* タイトル画面を表示する（最初に開いた時と、ゲームオーバー／
+     クリア画面で「もういっかい」を押した時）。登場アニメは
+     毎回最初から流し、記録は最新の値を出す。
+     「TAP TO START」の被せは最初に開いた時だけ出す。 */
+  function showTitle() {
+    renderRecords();
+    var overlay = $("titleOverlay");
+    overlay.hidden = false;
+    overlay.classList.remove("play");
+    void overlay.offsetWidth;   // 登場アニメを最初から流す
+    overlay.classList.add("play");
+    overlay.classList.toggle("gated", awaitingFirstTap);
+    var gate = $("tapToStart");
+    gate.classList.remove("dismissed");
+    gate.hidden = !awaitingFirstTap;
+    overlay.setAttribute("aria-label", awaitingFirstTap
+      ? "タップしてタイトルBGMをはじめる"
+      : "タップしてゲームをはじめる");
+    $("titleOptionBtn").hidden = false;
+    state.titleElapsed = 0;
+    setPhase("title");
+  }
+  /* タイトル画面をタップしたらゲーム画面に移って開始する。
+     このタップ自体ではルーレットは回らない。 */
+  function startFromTitle() {
+    if (state.phase !== "title") return;
+    $("titleOverlay").hidden = true;
+    $("titleOverlay").classList.remove("play");
+    $("titleOptionBtn").hidden = true;
+    setPhase("idle");
+  }
+  function resetGame() {
+    setBgmDucked(false);   // 前演出・「ピンチの予感…」のBGM半分が残らないように戻す
+    resetState();
+    setFever(false);
+    refreshHud();
+    refreshStats(null);
+    STAT_DEFS.forEach(function (def) {
+      var el = slotEls[def.key];
+      el.reel.classList.remove("spinning", "stopped", "zero", "fish", "rainbow-fish");
+      el.reelText.textContent = "+?";
+      el.reelText.className = "";
+      el.root.classList.remove("highlight");
+    });
+    setTextMode("message");
+    $("formula").innerHTML = "";
+    $("zoneTicks").innerHTML = "";
+    $("judgeLine").innerHTML = "";
+    resetJudgeBar(false);
+    textWindowEl.classList.remove("danger");
+    $("resultYears").innerHTML = "";
+    $("resultTotal").innerHTML = "";
+    $("resultTotal").classList.remove("show");
+    $("resultFever").innerHTML = "";
+    $("resultFever").classList.remove("show");
+    $("continueBtn").classList.remove("show");
+    $("overlay").classList.remove("show", "peek");
+    diceEls.forEach(function (el) { drawDie(el, 1); el.classList.remove("rolling", "landed"); });
+    setMessage(INITIAL_MSG);
+    refreshTappable();
+  }
+
+  /* 前演出の待機中と「ピンチの予感…」の待機中は、画面の
+     どこをタップしても次に進む（前演出は突入判定へ、
+     「ピンチの予感…」はイベントへ）。
+     オプションボタンとオプションメニューだけは音量調整を優先し、
+     進まない（メニューを開いている間の操作や、外側タップで
+     閉じる操作でも進まない。待機中はBGMが半分のまま）。
+     キャプチャ段階で受けて伝播を止めることで、前演出を出した
+     そのタップ自体（この時点ではまだ idle なので何もしない）が
+     そのまま判定に進んだり、「ピンチの予感…」を進めた
+     そのタップが続けてダイスまで振ってしまったりしない。
+     進んだ瞬間に phase が待機状態から離れるので、連打でも
+     二重に判定・回転・イベント開始しない。 */
+  document.addEventListener("click", function (e) {
+    if (state.phase !== "feverWait" && state.phase !== "eventWait") return;
+    if (e.target.closest && e.target.closest("#optionBtn, #titleOptionBtn, #optionOverlay")) return;
+    e.stopPropagation();
+    ensureAudio();
+    if (state.phase === "feverWait") resolveFeverWait();
+    else resolveEventWait();
+  }, true);
+  slotsEl.addEventListener("click", function () {
+    ensureAudio();
+    if (state.phase === "idle") spinSlots();
+  });
+  slotsEl.addEventListener("keydown", function (e) {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      ensureAudio();
+      if (state.phase === "idle") spinSlots();
+      else if (state.phase === "feverWait") resolveFeverWait();
+      else if (state.phase === "eventWait") resolveEventWait();
+    }
+  });
+  textWindowEl.addEventListener("click", function () {
+    ensureAudio();
+    if (state.phase === "event" && state.currentEvent) rollDice();
+  });
+  /* マンボウ表示エリアのタップでも進められるようにする。
+     ルーレット待ち（idle）ではルーレットをタップした時と同じ
+     spinSlots（通常・フィーバー共通で、前演出の抽選も同じ）、
+     イベントのダイス待ち（event）ではテキストウインドウを
+     タップした時と同じ rollDice を呼ぶ。
+     フィーバー前演出（feverWait）と「ピンチの予感…」
+     （eventWait）の待機中は上の document のキャプチャ段階で
+     既に解決して伝播も止まっているので、ここには届かず
+     二重に進まない（イベントに進んだ同じタップでダイスも振らない）。
+     回転中（spinning）・ダイス回転中（dice）・判定カーソル中
+     （judging）などの連打も phase の条件で受け付けない。
+     エリア内のオプションボタンはメニューを開く動作を優先し、
+     メニューが開いている間も進めない（メニューが画面を覆うので
+     通常はここまで届かないが、念のため確認する） */
+  sceneBoxEl.addEventListener("click", function (e) {
+    if (e.target.closest && e.target.closest("#optionBtn")) return;
+    if (isOptionOpen()) return;
+    ensureAudio();
+    if (state.phase === "idle") spinSlots();
+    else if (state.phase === "event" && state.currentEvent) rollDice();
+  });
+  /* 結果画面（ゲームオーバー・クリア）の背景タップで、手前のパネルと
+     暗い被せを消して背後のマンボウを見られるようにする。
+     消えている状態でもう一度どこかをタップするとパネル表示に戻る。
+     ボタン（もういっかい／もっと生きのこる！）のタップはトグルに
+     せず従来の動作を優先し、パネル内のボタン以外の部分のタップも
+     誤作動防止のためトグル対象にしない（消すのは背景タップのみ）。
+     消している間もオーバーレイが透明のまま画面を覆うので、
+     ルーレット等のゲーム操作は受け付けない。 */
+  $("overlay").addEventListener("click", function (e) {
+    if (e.target.closest && e.target.closest("button")) return;
+    var overlay = $("overlay");
+    if (overlay.classList.contains("peek")) {
+      ensureAudio();
+      sfx.tick();
+      overlay.classList.remove("peek");
+    } else if (e.target === overlay) {
+      ensureAudio();
+      sfx.tick();
+      overlay.classList.add("peek");
+    }
+  });
+  $("continueBtn").addEventListener("click", function () {
+    ensureAudio();
+    sfx.growth();
+    continueGame();
+  });
+  /* 「もういっかい」：直接リスタートせず、初期状態に戻して
+     タイトル画面へ戻る。そこからタップで新しいゲーム開始。 */
+  $("retryBtn").addEventListener("click", function () {
+    ensureAudio();
+    sfx.growth();
+    resetGame();
+    showTitle();
+    setBgm("normal");   // タイトルに戻ったら「のんびり波」
+                        // （最初のタイトルだけ「TAP TO START」を
+                        //  被せてタップまで無音）
+  });
+  /* タイトルをタップした時の処理。
+     最初に開いた時（「TAP TO START」を被せている間）は、この
+     タップで被せを外してタイトルBGM「のんびり波」だけを
+     鳴らし始め、タイトル画面のままにする。タップ音は鳴らさない。
+     もう一度タップすると、ルーレットが回り終わった後（afterSpin）と
+     同じ音 sfx.growth を約2倍の音量（0.14。ルーレット終了後の音
+     自体は従来通り0.07）で鳴らしてゲーム開始する。
+     「もういっかい」後のタイトルは被せが無いので、1タップで
+     そのままゲーム開始になる。
+     最初のタップが最初の音になるので、AudioContext の再開を
+     待ってから鳴らす */
+  function handleTitleTap() {
+    if (state.phase !== "title") return;
+    if (awaitingFirstTap) {
+      awaitingFirstTap = false;
+      var gate = $("tapToStart");
+      gate.classList.add("dismissed");   // 薄くなって消える
+      window.setTimeout(function () { gate.hidden = true; }, 260);
+      $("titleOverlay").classList.remove("gated");
+      $("titleOverlay").setAttribute("aria-label", "タップしてゲームをはじめる");
+      ensureAudio().then(function () { setBgm("normal"); });
+      return;   // タイトル画面のまま。次のタップでゲーム開始
+    }
+    /* 「もういっかい」後のタイトルでは既に同じ曲が再生中なので
+       setBgm は何もせず、曲は途切れない。最初のタイトルでも
+       「TAP TO START」のタップで鳴り始めているので同じ */
+    ensureAudio().then(function () { setBgm("normal"); sfx.growth(0.14); });
+    startFromTitle();
+  }
+  $("titleOverlay").addEventListener("click", handleTitleTap);
+  $("titleOverlay").addEventListener("keydown", function (e) {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      handleTitleTap();
+    }
+  });
+
+  setFever(false);
+  refreshHud();
+  refreshStats(null);
+  showTitle();   // 最初に開いた時はタイトル画面から
+})();
+</script>
+</body>
+</html>
