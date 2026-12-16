@@ -31,6 +31,9 @@
       linear-gradient(180deg, #072f47 0%, #052239 55%, #031726 100%);
     color: #fff6df;
     min-height: 100dvh;
+    /* 「EVENT」文字がバーの枠より右にはみ出す分で
+       横スクロールが出ないようにする */
+    overflow-x: clip;
     padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px));
     user-select: none;
     -webkit-user-select: none;
@@ -84,16 +87,54 @@
     min-height: 100dvh;
   }
 
-  /* ---------- 成長度バー（テキストウインドウ上部に内蔵） ---------- */
+  /* ---------- 成長度バー（テキストウインドウとマンボウ表示画面の間） ---------- */
   .bar {
     position: relative; height: 14px;
     background: #03202f; border: 2px solid #1d5a76;
-    margin-bottom: 8px;
   }
   .bar-fill {
     height: 100%; width: 0%;
     background: repeating-linear-gradient(90deg, #ffd166 0 8px, #f4b942 8px 16px);
     transition: width .8s steps(10);
+  }
+  /* 右端のイベントゾーン：成長度1分（最大60のうち右端1＝
+     バーの1/60）を赤く塗り、満タンでイベントが発生することが
+     分かるようにする。半透明の赤を塗り（.bar-fill）の上に
+     重ねるので、空の間は暗い赤、成長度が入ってくると下の
+     金色と重なって明るい赤になり、ゾーン内の進み具合も
+     見える。左端の赤い線が境界 */
+  .bar-event-zone {
+    position: absolute; top: 0; bottom: 0; right: 0;
+    width: calc(100% * 1 / 60);
+    background: repeating-linear-gradient(90deg,
+      rgba(224, 30, 55, .72) 0 8px, rgba(166, 24, 42, .72) 8px 16px);
+    border-left: 2px solid rgba(255, 82, 82, .9);
+    pointer-events: none;
+  }
+  /* イベントゾーンの上部に出す「EVENT」。テキストウインドウと
+     バーの間の今の隙間（9px）の中に絶対配置で収めるので、
+     レイアウトの高さや隙間の大きさは変わらない。
+     文字の中央が赤い範囲（右端の1/60）の中央と合うよう、
+     その中心位置（右端からバーの0.5/60左）に置いて
+     translateX(-50%) で文字幅の半分だけ戻す。文字は
+     バーの枠より右にはみ出すが、それでよい。
+     padding-left は letter-spacing の末尾分を相殺して
+     見た目の中央を合わせるため */
+  .bar-event-label {
+    position: absolute; bottom: calc(100% + 1px);
+    left: calc(100% - 100% / 120);
+    transform: translateX(-50%);
+    padding-left: .1em;
+    white-space: nowrap;
+    font-size: 10px; line-height: .9; letter-spacing: .1em;
+    color: #ff6b6b; text-shadow: 0 1px 0 rgba(0, 0, 0, .7);
+    pointer-events: none;
+  }
+  /* タイトル画面の表示中は隠す。文字がバーの枠より右に
+     はみ出す分、タイトルオーバーレイ（ゲーム画面の範囲だけを
+     被せる）の外に「IT」だけ漏れて見えてしまうため */
+  .game-screen:has(> .title-overlay:not([hidden])) .bar-event-label {
+    visibility: hidden;
   }
 
   /* ---------- Scene ---------- */
@@ -105,11 +146,25 @@
     line-height: 0;
   }
   canvas#scene { width: 100%; height: auto; display: block; image-rendering: pixelated; }
+  /* フィーバー前演出（おや…？）の待機中だけマンボウ表示画面を
+     暗くする被せ。確度が上がるほど濃くする（tease-dim-1〜3。
+     JSの setSceneDim）。年齢・名前表示・オプションボタン
+     （.scene-top、z-index 3）は被せより手前なので暗くならない。
+     フィーバー突入／「気のせいだった…」で外れて元に戻る */
+  .scene-dim {
+    position: absolute; inset: 0; z-index: 2;
+    background: #02121d; opacity: 0;
+    pointer-events: none;
+    transition: opacity .35s ease-out;
+  }
+  .scene-box.tease-dim-1 .scene-dim { opacity: .25; }
+  .scene-box.tease-dim-2 .scene-dim { opacity: .42; }
+  .scene-box.tease-dim-3 .scene-dim { opacity: .58; }
   /* ルーレット待ち・イベントのダイス待ち・フィーバー前演出と
      「ピンチの予感…」の待機中はマンボウ表示エリアのタップでも
      進められる（JSの refreshTappable） */
   .scene-box.tappable { cursor: pointer; }
-  /* シーン上部の表示ライン：段階表示（左）・オプションボタン（右）を
+  /* シーン上部の表示ライン：年齢・名前表示（左）・オプションボタン（右）を
      同じ高さに並べる。フィーバー表示はこのラインの中央に
      絶対配置で重ねる（下の .fever-chip 参照） */
   .scene-top {
@@ -136,17 +191,19 @@
   .option-btn:active { transform: translateY(1px); }
   .option-btn:focus-visible { outline: 3px solid #ffd166; outline-offset: 2px; }
   .option-btn svg { width: 23px; height: 23px; display: block; }
-  /* タイトル画面右上のオプションボタン。タイトル表示中だけ出し、
-     「TAP TO START」の被せ（z-index 3）より手前に置くので
-     被せている間も押せる。タイトル画面の外側に置くことで、
+  /* タイトル画面右上のオプションボタン。タイトル表示中だけ出す。
+     最初の「TAP TO START」の被せ（z-index 60）があらゆるものより
+     前面に来るので、被せている間はこのボタンにも触れず
+     （JS側でも inert にする）、被せをタップして解除した後は
+     従来通り押せる。タイトル画面の外側に置くことで、
      押してもタイトルタップ（BGM開始／ゲーム開始）にはならない */
   .title-option-btn {
     position: absolute; top: 8px; right: 8px; z-index: 6;
   }
   .title-option-btn[hidden] { display: none; }
   /* フィーバー中だけ出る表示。囲み（枠・背景）は無くし、大きな
-     虹色の太字だけをシーン上部中央に出す。段階表示（あかちゃん等）と
-     同じ高さのラインに合わせ、文字が段階表示やオプションボタンに
+     虹色の太字だけをシーン上部中央に出す。年齢・名前表示と
+     同じ高さのラインに合わせ、文字が年齢・名前表示やオプションボタンに
      被ってもよい（scene-top に対して絶対配置で中央に置く）。
      今の文字サイズ（clamp(24px, 7.2vw, 32px)）を最小として、
      そこから大きくなったり小さくなったりする（feverPulse。
@@ -184,6 +241,21 @@
       feverPulse 1.8s ease-in-out infinite;
   }
   .fever-chip.show { display: block; }
+  /* フィーバー終了画面：「フィーバー！」と同じ位置に
+     「フィーバー終了…／フィーバー継続 ○○／ステータス合計 +○○」
+     を3行で出す。フィーバー自体の虹色演出は終わっているので、
+     文字はオレンジの単色にして拡大縮小（feverPulse）は止め、
+     3行が収まるよう文字を少し小さくして中央揃えにする。
+     タップするまで待機する */
+  .fever-chip.ended {
+    display: block;
+    text-align: center;
+    font-size: clamp(17px, 5.2vw, 23px); line-height: 1.28;
+    background: none;
+    -webkit-background-clip: initial; background-clip: initial;
+    color: #ff9428;
+    animation: feverBlink .45s steps(2) infinite alternate;
+  }
   @keyframes feverBlink {
     from { filter: brightness(1)
       drop-shadow(1.5px 0 0 rgba(3, 24, 38, .92))
@@ -210,13 +282,18 @@
   @media (prefers-reduced-motion: reduce) {
     .fever-chip, .scene-box.fever, body.fever, body.fever::before,
     .text-window.fever, .slots.fever .slot,
-    .text-window.fever .bar, .text-window.fever .bar-fill,
+    body.fever .bar, body.fever .bar-fill,
     .tw-message .fever-text, .tw-message .oya-rainbow { animation: none; }
+    .scene-dim { transition: none; }
     body.fever::before { opacity: .14; }
   }
   /* ---------- タイトル画面（ゲーム画面全体に被せるオーバーレイ） ---------- */
   .game-screen { position: relative; display: flex; flex-direction: column; gap: 9px; }
   .title-overlay {
+    /* 記録の文字サイズ（記録表示と「タップしてスタート！」の
+       固定位置の計算で共有する） */
+    --record-label-size: clamp(10px, 3vw, 13px);
+    --record-value-size: clamp(17px, 5vw, 21px);
     position: absolute; inset: 0; z-index: 5;
     border: 3px solid #1d5a76;
     box-shadow: 0 4px 0 rgba(0,0,0,.35);
@@ -254,9 +331,15 @@
       2px 2px 0 #173a4d, -2px 2px 0 #173a4d, 2px -2px 0 #173a4d, -2px -2px 0 #173a4d,
       0 7px 0 rgba(4, 24, 40, .45);
   }
-  /* タップで開始の促し（記録の上） */
+  /* タップで開始の促し。記録が2段とも表示されている時の
+     記録枠のすぐ上の位置に固定し、記録が無い時や1段だけの
+     時も動かさない（記録の表示・段数によらず同じ位置）。
+     bottom の内訳：記録枠の下位置10px＋記録枠との間隔6px＋
+     記録枠2段分の高さ（枠線・余白・段の区切り線で15px＋
+     1段分（ラベル×行高1.15＋値×行高1.1）×2段） */
   .title-start {
-    position: absolute; left: 0; right: 0; bottom: 72px; z-index: 2;
+    position: absolute; left: 0; right: 0; z-index: 2;
+    bottom: calc(31px + 2 * (var(--record-label-size) * 1.15 + var(--record-value-size) * 1.1));
     text-align: center; font-size: 16px; letter-spacing: .06em;
     color: #fff6df; text-shadow: 0 2px 0 rgba(4, 24, 40, .65);
     pointer-events: none;
@@ -268,16 +351,26 @@
      ままにする。もう一度タップするとゲーム開始。
      「もういっかい」で戻ったタイトルには被せない（JS側で制御）。
      被せている間は下の「タップしてスタート！」を隠し、促しが
-     二重にならないようにする */
+     二重にならないようにする。
+     この被せはあらゆるものより前面に置く：タイトル画面
+     （z-index 5）の中ではなくその外側（名前欄・タイトル用
+     オプションボタンの後）に置き、結果画面（10）・オプション
+     メニュー（20）・フィーバーの虹色被せ（50）よりも大きい
+     z-index 60 にして、タップもこの被せ自体が受け取る。
+     そのため被せている間は名前欄やオプションボタン等の
+     設定にも触れず（名前欄とオプションボタンはJS側でも
+     inert にしてキー操作でも触れないようにする）、
+     どこをタップしても解除のタップになる。解除のフェード中は
+     タップを通し、解除後は従来通り名前編集やオプションが使える */
   .tap-to-start {
-    position: absolute; inset: 0; z-index: 3;
+    position: absolute; inset: 0; z-index: 60;
     display: flex; align-items: center; justify-content: center;
     background: rgba(2, 18, 29, .52);
-    pointer-events: none;
+    cursor: pointer;
     transition: opacity .25s ease-out;
   }
   .tap-to-start[hidden] { display: none; }
-  .tap-to-start.dismissed { opacity: 0; }
+  .tap-to-start.dismissed { opacity: 0; pointer-events: none; }
   .tap-to-start span {
     font-size: clamp(30px, 9vw, 42px);
     letter-spacing: .08em; white-space: nowrap;
@@ -289,27 +382,89 @@
     animation: promptBlink .55s steps(2) infinite alternate;
   }
   .title-overlay.gated .title-start { visibility: hidden; }
-  /* 画面下部の記録（小さく表示） */
+  /* マンボウの名前入力欄（タイトルのマンボウの体のすぐ上。
+     ロゴとマンボウの間に置く）。「なまえ」のラベルや外枠は
+     なく、入力欄だけを薄めに表示する。横幅は名前の最大
+     10文字分を常に出す（全角10文字＝10emに、左右の余白と
+     枠の分を足した幅。画面が狭くても縮めない）。
+     薄さは欄全体の不透明度ではなく、背景・枠・文字それぞれの
+     色の濃さで付ける。デフォルト名「名もなきマンボウ」のままの時は
+     名前の文字も薄く、名前を設定した後（JSが is-custom を
+     付ける）は名前の文字だけ濃くし、周りの入力欄（背景・枠）
+     は薄いままにする。編集中（フォーカス時）もその濃さの
+     まま、枠だけ金色がからせて編集中と分かるようにする。
+     最初の「TAP TO START」の被せ（z-index 60）が前面に来るので、
+     被せている間は名前欄にも触れず、被せを解除した後に
+     編集できる。欄のタップではゲームが始まらない
+     （JS側で伝播を止める） */
+  .title-name {
+    position: absolute; left: 50%; top: 28%; z-index: 4;
+    transform: translateX(-50%);
+    font-size: 17px;
+    width: calc(10em + 24px);
+    max-width: calc(100% - 16px);
+    cursor: default;
+  }
+  .title-name input {
+    width: 100%; box-sizing: border-box;
+    font-family: inherit; font-size: 17px; line-height: 1.2;
+    text-align: center; color: rgba(255, 246, 223, .62);
+    background: rgba(3, 32, 47, .62);
+    border: 2px solid rgba(43, 126, 163, .62);
+    border-radius: 0; padding: 3px 8px 4px;
+    transition: color .15s ease-out, border-color .15s ease-out;
+    user-select: text; -webkit-user-select: text;
+  }
+  /* 名前を設定した後は、名前の文字だけ濃くする（欄は薄いまま） */
+  .title-name.is-custom input { color: #fff6df; }
+  .title-name input:focus {
+    outline: none; border-color: rgba(255, 209, 102, .8);
+    box-shadow: 0 0 0 2px rgba(255, 209, 102, .3);
+  }
+  .title-name input::selection { background: #ffd166; color: #173a4d; }
+  /* 画面下部の記録（小さく表示）。2段組みで、上段は
+     「最高年齢／最高総ステータス」、下段はフィーバー系の
+     「最高フィーバー継続／ベストフィーバー」。
+     値が0の記録は JS（renderRecords）が hidden で隠し、
+     片方だけ残った段は残った記録が段いっぱいに広がって
+     中央に出る。段ごと0なら段も、全部0なら枠ごと隠れる。
+     枠内の余白と行の高さは詰めて、記録全体の高さを低くする
+     （文字の大きさ・濃さはそのまま）。
+     「タップしてスタート！」はこの枠が2段ともある時の
+     すぐ上の位置に固定されていて、記録の有無や段数では
+     動かない（.title-start 参照） */
   .title-records {
     position: absolute; left: 10px; right: 10px; bottom: 10px; z-index: 2;
-    display: grid; grid-template-columns: .8fr 1fr 1.35fr;
+    display: flex; flex-direction: column;
     background: rgba(4, 34, 52, .84);
     border: 2px solid #1d5a76;
-    padding: 6px 2px 7px;
+    padding: 1px 2px 2px;
     pointer-events: none;
   }
-  .title-record { text-align: center; padding: 0 2px; }
-  .title-record + .title-record { border-left: 2px solid rgba(43, 126, 163, .55); }
+  .title-records[hidden] { display: none; }
+  .title-record-row { display: flex; padding: 1px 0 2px; }
+  .title-record-row[hidden] { display: none; }
+  /* 表示されている段が2つある時だけ、間の区切り線を出す */
+  .title-record-row:not([hidden]) ~ .title-record-row:not([hidden]) {
+    border-top: 2px solid rgba(43, 126, 163, .55);
+  }
+  .title-record { flex: 1 1 0; min-width: 0; text-align: center; padding: 0 2px; }
+  .title-record[hidden] { display: none; }
+  /* 表示されている記録が2つある時だけ、間の区切り線を出す */
+  .title-record:not([hidden]) ~ .title-record:not([hidden]) {
+    border-left: 2px solid rgba(43, 126, 163, .55);
+  }
   .title-record .r-label {
-    display: block; font-size: clamp(10px, 2.7vw, 12px); line-height: 1.3;
+    display: block; font-size: var(--record-label-size); line-height: 1.15;
     color: #a8dcf0; white-space: nowrap;
   }
   .title-record .r-value {
-    display: block; font-size: clamp(16px, 4.6vw, 20px); line-height: 1.25;
+    display: block; font-size: var(--record-value-size); line-height: 1.1;
     color: #fff6df; white-space: nowrap;
   }
   /* 登場アニメーション（タイトルに戻るたび最初から） */
   .title-overlay.play .title-logo { animation: titlePop .55s cubic-bezier(.2, 1.6, .4, 1) .18s both; }
+  .title-overlay.play .title-name { animation: titleNameFadeUp .5s ease-out .5s both; }
   .title-overlay.play .title-records { animation: titleFadeUp .5s ease-out .6s both; }
   @keyframes titlePop {
     from { opacity: 0; transform: rotate(-2deg) scale(.55); }
@@ -319,12 +474,18 @@
     from { opacity: 0; transform: translateY(10px); }
     to { opacity: 1; transform: translateY(0); }
   }
+  /* 名前入力欄は中央寄せの translateX(-50%) を保ったまま浮かび上がる */
+  @keyframes titleNameFadeUp {
+    from { opacity: 0; transform: translate(-50%, 10px); }
+    to { opacity: 1; transform: translate(-50%, 0); }
+  }
   @media (prefers-reduced-motion: reduce) {
     .title-overlay.play .title-logo,
+    .title-overlay.play .title-name,
     .title-overlay.play .title-records,
     .title-start,
     .tap-to-start span { animation: none; }
-    .tap-to-start { transition: none; }
+    .tap-to-start, .title-name input { transition: none; }
   }
 
   /* ---------- テキストウインドウ（メッセージ／ダイス／クリア統合・固定高さ） ---------- */
@@ -337,13 +498,15 @@
     overflow: hidden;
   }
   .text-window.danger { border-color: #c62f3b; background: rgba(46, 8, 16, .9); }
-  /* フィーバー中：テキストウインドウと成長度バーが虹色に点滅する */
+  /* フィーバー中：テキストウインドウと成長度バーが虹色に点滅する。
+     成長度バーはテキストウインドウの外（下）にあるので、
+     body の fever クラスで切り替える */
   .text-window.fever {
     box-shadow: 0 0 0 2px rgba(255,255,255,.35), 0 3px 0 rgba(0,0,0,.35);
     animation: rainbowBorder 1.2s linear infinite; animation-delay: -.8s;
   }
-  .text-window.fever .bar { animation: rainbowBorder 1.2s linear infinite; animation-delay: -.2s; }
-  .text-window.fever .bar-fill {
+  body.fever .bar { animation: rainbowBorder 1.2s linear infinite; animation-delay: -.2s; }
+  body.fever .bar-fill {
     background: linear-gradient(90deg, #ff5c5c, #ff9f43, #ffd166, #57c785, #4fc3e8, #b18cff, #ff5c8a, #ff5c5c);
     background-size: 180% 100%;
     animation: rainbowShift 1.2s linear infinite;
@@ -367,9 +530,9 @@
   }
   .text-window.fever .fever-note { display: block; }
   .text-window.tappable { cursor: pointer; }
-  /* フィーバー前演出・「ピンチの予感…」の待機中は
-     画面のどこをタップしても進む */
-  body.fever-wait, body.event-wait { cursor: pointer; }
+  /* フィーバー前演出・フィーバー終了画面・「ピンチの予感…」の
+     待機中は画面のどこをタップしても進む */
+  body.fever-wait, body.event-wait, body.fever-end-wait { cursor: pointer; }
   .tw-body { height: 114px; position: relative; }
   .tw-message {
     height: 100%;
@@ -569,8 +732,6 @@
   .die.landed { animation: dieLand .25s steps(3); }
   @keyframes dieLand { 0% { transform: scale(1.3); } 100% { transform: scale(1); } }
   .formula { font-size: clamp(10.5px, 3.4vw, 15px); line-height: 1.3; min-height: 20px; white-space: nowrap; }
-  /* 3ステータスのイベント（赤潮・漁網）は計算式が長くなるので少し小さくする */
-  .formula.compact { font-size: clamp(9.5px, 3vw, 13.5px); }
   .formula .hl { color: #ffd166; }
   /* 計算結果（＝の右）だけ大きく目立たせる。式の部分は従来の大きさ。
      ダイス回転中の「？」も同じ大きさにして、結果が出た時に
@@ -668,10 +829,11 @@
   }
   .result-total.show { display: block; }
   .result-total b { font-size: 24px; font-weight: normal; color: #ffd166; }
-  /* 最高フィーバー継続（総ステータスの下。フィーバーに一度も
-     入らなかったプレイでは表示しないので、既定は非表示で
-     fillFeverMax が show を付ける。負マージンで総ステータスと
-     近づけ、下の余白は総ステータス単独の時と同じ14pxにする） */
+  /* 最高フィーバー継続とベストフィーバー（総ステータスの下に
+     2行。フィーバーに一度も入らなかったプレイでは表示しない
+     ので、既定は非表示で fillFeverMax が show を付ける。
+     負マージンで上の行と近づけ、下の余白は総ステータス単独の
+     時と同じ14pxにする） */
   .result-fever {
     display: none;
     font-size: 17px; line-height: 1.3; color: #a8dcf0;
@@ -699,6 +861,27 @@
   }
   .continue-btn.show { display: block; }
   .continue-btn:active { transform: translateY(3px); box-shadow: 0 2px 0 #3da866; }
+  /* Xでつぶやく（クリア・ゲームオーバー共通、ボタンの下）。
+     Xのアイコンをタップすると、名前と年齢入りの投稿文が
+     入った状態でXの投稿画面が開く（リンク先はJSの
+     updateShareLink がクリア／ゲームオーバーで出し分ける）。
+     アイコンだけだと何のボタンか分かりにくいので、
+     「でつぶやく」の文字も同じリンクに含める */
+  .share-x {
+    display: inline-flex; align-items: center; gap: 9px;
+    margin-top: 13px; padding: 4px 6px;
+    color: #a8dcf0; text-decoration: none;
+    font-size: 15px; line-height: 1.3; letter-spacing: .04em;
+  }
+  .share-x-icon {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 40px; height: 40px; flex: none;
+    background: #000; border: 3px solid #173a4d;
+    box-shadow: 0 3px 0 rgba(0,0,0,.45);
+  }
+  .share-x-icon svg { width: 19px; height: 19px; display: block; fill: #fff; }
+  .share-x:active .share-x-icon { transform: translateY(2px); box-shadow: 0 1px 0 rgba(0,0,0,.45); }
+  .share-x:focus-visible { outline: 3px solid #ffd166; outline-offset: 2px; }
 
   /* ---------- オプションメニュー ---------- */
   /* 開いている間は画面全体を覆うので、ルーレット等のゲーム操作は
@@ -712,7 +895,7 @@
   }
   .option-overlay.show { display: flex; }
   .option-card {
-    width: 100%; max-width: 340px;
+    width: 100%; max-width: 300px;
     background: #07304a;
     border: 4px solid #1d5a76;
     box-shadow: 0 8px 0 rgba(0,0,0,.45);
@@ -769,6 +952,49 @@
   }
   .option-close-btn:active { transform: translateY(3px); box-shadow: 0 2px 0 #b9822e; }
   .option-close-btn:focus-visible { outline: 3px solid #fff6df; outline-offset: 2px; }
+  /* タイトル画面から開いた時は「記録をリセット」、ゲーム中は
+     「タイトルにもどる」（JSが開いたボタンで出し分ける）。
+     どちらも押しただけでは実行せず、下の確認を出す */
+  .option-action-btn {
+    font-family: inherit; cursor: pointer; width: 100%;
+    font-size: 17px; letter-spacing: .06em;
+    color: #ffb3b3; background: rgba(198, 47, 59, .16);
+    border: 3px solid #c62f3b; box-shadow: 0 4px 0 rgba(0,0,0,.4);
+    padding: 7px 10px 8px; min-height: 44px;
+    margin-top: 2px; margin-bottom: 10px;
+  }
+  .option-action-btn:active { transform: translateY(3px); box-shadow: 0 2px 0 rgba(0,0,0,.4); }
+  .option-action-btn:focus-visible { outline: 3px solid #fff6df; outline-offset: 2px; }
+  /* 「ほんとうに〜しますか？」の確認（最初は隠れていて、
+     上のボタンを押すと出る。「はい」でだけ実行する） */
+  .option-confirm {
+    border: 2px solid #ffd166;
+    background: rgba(4, 34, 52, .88);
+    padding: 10px 10px 12px;
+    margin-bottom: 10px;
+    text-align: center;
+  }
+  .option-confirm[hidden] { display: none; }
+  .option-confirm-text {
+    font-size: 16px; line-height: 1.4; color: #fff6df;
+    margin: 0 0 10px;
+  }
+  .option-confirm-btns { display: flex; gap: 8px; }
+  .option-confirm-btns button {
+    font-family: inherit; cursor: pointer; flex: 1;
+    font-size: 17px; letter-spacing: .08em;
+    padding: 7px 6px 8px; min-height: 44px;
+  }
+  .option-confirm-yes {
+    color: #173a4d; background: #ffd166;
+    border: 3px solid #173a4d; box-shadow: 0 4px 0 #b9822e;
+  }
+  .option-confirm-no {
+    color: #a8dcf0; background: transparent;
+    border: 3px solid #1d5a76; box-shadow: 0 4px 0 rgba(0,0,0,.4);
+  }
+  .option-confirm-btns button:active { transform: translateY(3px); box-shadow: 0 2px 0 rgba(0,0,0,.4); }
+  .option-confirm-btns button:focus-visible { outline: 3px solid #fff6df; outline-offset: 2px; }
   @media (prefers-reduced-motion: reduce) {
     .option-card { animation: none; }
   }
@@ -785,9 +1011,6 @@
 
   <div class="game-screen">
   <div class="text-window" id="textWindow">
-    <div class="bar">
-      <div class="bar-fill" id="barFill"></div>
-    </div>
     <div class="tw-body">
       <div class="tw-message" id="message"><span>ルーレットを <span class="hl">タップ</span>して まわそう！<br>バーが 満タンになると イベント発生！<br>ステータスを 育てて 乗り切ろう！</span></div>
       <div class="tw-dice" id="dicePanel">
@@ -800,10 +1023,20 @@
     <div class="fever-note" id="feverNote">（+0が出るまで継続！）</div>
   </div>
 
+  <!-- 成長度バー（テキストウインドウとマンボウ表示画面の間。
+       右端の成長度1分は赤いイベントゾーンで、その上部
+       （今の隙間の中）に「EVENT」と表示する） -->
+  <div class="bar">
+    <div class="bar-fill" id="barFill"></div>
+    <div class="bar-event-zone" aria-hidden="true"></div>
+    <div class="bar-event-label" aria-hidden="true">EVENT</div>
+  </div>
+
   <div class="scene-box" id="sceneBox">
     <canvas id="scene" width="240" height="198"></canvas>
+    <div class="scene-dim" aria-hidden="true"></div>
     <div class="scene-top">
-      <div class="stage-chip" id="stageLabel">0歳 あかちゃん</div>
+      <div class="stage-chip" id="stageLabel">0歳 名もなきマンボウ</div>
       <div class="fever-chip" id="feverChip">フィーバー！</div>
       <button class="option-btn" id="optionBtn" aria-label="オプション" aria-haspopup="dialog" aria-expanded="false" aria-controls="optionOverlay"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="square" aria-hidden="true"><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.2 2.2M16.9 16.9l2.2 2.2M19.1 4.9l-2.2 2.2M7.1 16.9l-2.2 2.2"/><circle cx="12" cy="12" r="6.2" stroke-width="2.8"/><circle cx="12" cy="12" r="1.9" fill="currentColor" stroke="none"/></svg></button>
     </div>
@@ -817,31 +1050,62 @@
        タップでタイトルBGMだけを鳴らし始める） -->
   <div class="title-overlay" id="titleOverlay" role="button" tabindex="0" aria-label="タップしてゲームをはじめる">
     <canvas id="titleScene" width="240" height="332" aria-hidden="true"></canvas>
+    <!-- マンボウの名前入力欄（タイトルのマンボウの上。
+         ラベルなしで入力欄だけ薄めに表示し、横幅は常に
+         最大10文字分。デフォルト名「名もなきマンボウ」のままなら
+         名前も薄く、名前を設定した後は名前だけ濃くなる）。
+         入力した名前は保存されて次回も残る（最大10文字）。
+         欄をタップしてもゲームは始まらない -->
+    <!-- 最初の「TAP TO START」解除までは inert で触れない
+         （JSの showTitle／handleTitleTap が付け外しする） -->
+    <div class="title-name" id="titleNameBox" inert>
+      <input id="manbouNameInput" type="text" value="名もなきマンボウ" maxlength="10"
+             autocomplete="off" autocapitalize="off" spellcheck="false"
+             enterkeyhint="done" aria-label="マンボウの名前（最大10文字）">
+    </div>
     <div class="title-logo">
       <span class="line1">生きのこれ！</span>
       <span class="line2">マンボウ！</span>
     </div>
-    <div class="title-start">タップしてスタート！</div>
-    <div class="title-records">
-      <div class="title-record">
-        <span class="r-label">最高年齢</span>
-        <span class="r-value" id="recordYears">0歳</span>
+    <div class="title-start" id="titleStart">タップしてスタート！</div>
+    <!-- 記録は2段組み（上段：最高年齢／最高総ステータス、
+         下段：最高フィーバー継続／ベストフィーバー）。
+         値が0の記録は renderRecords が隠し、全部0なら
+         枠ごと隠れる（最初は隠しておき、showTitle の
+         renderRecords で出し分ける） -->
+    <div class="title-records" id="titleRecords" hidden>
+      <div class="title-record-row" id="recordRowUpper">
+        <div class="title-record" id="recordYearsBox">
+          <span class="r-label">最高年齢</span>
+          <span class="r-value" id="recordYears">0歳</span>
+        </div>
+        <div class="title-record" id="recordTotalBox">
+          <span class="r-label">最高総ステータス</span>
+          <span class="r-value" id="recordTotal">0</span>
+        </div>
       </div>
-      <div class="title-record">
-        <span class="r-label">最高総ステータス</span>
-        <span class="r-value" id="recordTotal">0</span>
-      </div>
-      <div class="title-record">
-        <span class="r-label">最高フィーバー継続数</span>
-        <span class="r-value" id="recordFever">0</span>
+      <div class="title-record-row" id="recordRowLower">
+        <div class="title-record" id="recordFeverBox">
+          <span class="r-label">最高フィーバー継続</span>
+          <span class="r-value" id="recordFever">0</span>
+        </div>
+        <div class="title-record" id="recordBestFeverBox">
+          <span class="r-label">ベストフィーバー</span>
+          <span class="r-value" id="recordBestFever">+0</span>
+        </div>
       </div>
     </div>
-    <!-- 最初に開いた時だけ表示（JSの showTitle が出し分けする） -->
-    <div class="tap-to-start" id="tapToStart" aria-hidden="true"><span>TAP TO START</span></div>
   </div>
   <!-- タイトル画面右上のオプションボタン（タイトル表示中だけ表示。
-       ゲーム画面のオプションボタンと同じメニューが開く） -->
-  <button class="option-btn title-option-btn" id="titleOptionBtn" aria-label="オプション" aria-haspopup="dialog" aria-expanded="false" aria-controls="optionOverlay" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="square" aria-hidden="true"><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.2 2.2M16.9 16.9l2.2 2.2M19.1 4.9l-2.2 2.2M7.1 16.9l-2.2 2.2"/><circle cx="12" cy="12" r="6.2" stroke-width="2.8"/><circle cx="12" cy="12" r="1.9" fill="currentColor" stroke="none"/></svg></button>
+       ゲーム画面のオプションボタンと同じメニューが開く。
+       最初の「TAP TO START」解除までは inert で触れない） -->
+  <button class="option-btn title-option-btn" id="titleOptionBtn" aria-label="オプション" aria-haspopup="dialog" aria-expanded="false" aria-controls="optionOverlay" hidden inert><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="square" aria-hidden="true"><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.2 2.2M16.9 16.9l2.2 2.2M19.1 4.9l-2.2 2.2M7.1 16.9l-2.2 2.2"/><circle cx="12" cy="12" r="6.2" stroke-width="2.8"/><circle cx="12" cy="12" r="1.9" fill="currentColor" stroke="none"/></svg></button>
+  <!-- 最初に開いた時だけ表示（JSの showTitle が出し分けする）。
+       あらゆるものより前面に来るよう、タイトル画面の外側で
+       名前欄・オプションボタンより後に置く。被せている間は
+       どこをタップしてもこの被せが受け取り、名前欄や
+       オプション等の設定には触れない -->
+  <div class="tap-to-start" id="tapToStart" aria-hidden="true"><span>TAP TO START</span></div>
   </div>
 </div>
 
@@ -853,12 +1117,17 @@
     <div class="result-stats" id="resultStats"></div>
     <div class="result-total" id="resultTotal"></div>
     <div class="result-fever" id="resultFever"></div>
+    <div class="result-fever" id="resultBestFever"></div>
     <button class="continue-btn" id="continueBtn">もっと生きのこる！</button>
     <button class="retry-btn" id="retryBtn">もういっかい</button>
+    <br>
+    <a class="share-x" id="shareX" href="#" target="_blank" rel="noopener noreferrer" aria-label="Xでつぶやく"><span class="share-x-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231 5.451-6.231Zm-1.161 17.52h1.833L7.084 4.126H5.117l11.966 15.644Z"/></svg></span><span>でつぶやく</span></a>
   </div>
 </div>
 
 <!-- オプションメニュー：BGMと効果音の音量をスライダーで調整する。
+     タイトル画面から開いた時は「記録をリセット」、ゲーム中は
+     「タイトルにもどる」も出る（どちらも確認を挟む）。
      開いている間はルーレット等の操作を受け付けず、閉じるボタンか
      パネルの外側タップで閉じる -->
 <div class="option-overlay" id="optionOverlay">
@@ -877,6 +1146,14 @@
         <span class="option-value" id="sfxVolumeValue">80%</span>
       </div>
       <input class="option-slider" id="sfxVolume" type="range" min="0" max="100" step="1" value="80" aria-label="効果音の音量">
+    </div>
+    <button class="option-action-btn" id="optionActionBtn" aria-expanded="false" aria-controls="optionConfirm">タイトルにもどる</button>
+    <div class="option-confirm" id="optionConfirm" hidden>
+      <p class="option-confirm-text" id="optionConfirmText">ほんとうにもどりますか？</p>
+      <div class="option-confirm-btns">
+        <button class="option-confirm-yes" id="optionConfirmYes">はい</button>
+        <button class="option-confirm-no" id="optionConfirmNo">いいえ</button>
+      </div>
     </div>
     <button class="option-close-btn" id="optionCloseBtn">とじる</button>
   </div>
@@ -899,7 +1176,7 @@
      満タンでその周のイベントが発生し、突破するとバーが0に戻る。
      MAX_LAP（10周目）のイベントを突破して
      10歳になると、おとなになってクリア画面が出る。クリア画面の
-     「もっと生きのこる！」を押すと、ステータス・サイズ・段階表示
+     「もっと生きのこる！」を押すと、ステータス・サイズ・年齢・名前表示
      （おとな）はそのままに11周目から続きが遊べ、ゲームオーバーに
      なるまで無制限に継続する（11周目以降を突破しても特別な表示は
      一切出さない）。
@@ -910,8 +1187,8 @@
      ステータスが増えるたびになめらかに少しずつ大きくなり、
      上限はないので「もっと生きのこる！」で続けるとさらに
      大きくなる（SIZE_BASE_SCALE／SIZE_SCALE_PER_50_TOTAL／
-     manbouScaleForTotal）。年齢・段階ラベルは従来どおり年齢で
-     切り替わり、タイトル画面のマンボウ（2.15倍）も変わらない。
+     manbouScaleForTotal）。左上の年齢・名前表示は従来どおり
+     年齢が増えていき、タイトル画面のマンボウ（2.15倍）も変わらない。
      判定の幅は lapRange の式で
      周ごとに自動的に決まる。 */
   var GROWTH_PER_SPIN = 10;
@@ -965,6 +1242,21 @@
        その回でフィーバー終了し、次の回から通常モードに戻る
        （その回の抽選自体はフィーバーの確率・成長度+1のまま。
        虹色魚の回り直しがある場合は、回り直しが終わってから終了する）
+     - フィーバーが終わったら（+0で終了・満タンでイベント到達の
+       どちらでも）、「フィーバー！」表示の位置にオレンジ文字で
+       「フィーバー終了…／フィーバー継続 ○○／ステータス合計 +○○」
+       の3段を出してタップまで待機し、タップで次へ進む
+       （継続数はそのフィーバーの本回転数で虹色魚の回り直しは
+       含まず、合計はそのフィーバー中に増えた全ステータスの
+       合計で虹色魚の回り直し分も含む。そのタップでは
+       ルーレットは回らない。イベントの場合はタップ後に
+       「ピンチの予感…」→イベント）
+     - 1回のフィーバーで増えたステータス合計の最高値は
+       「ベストフィーバー +○○」としてゲームオーバー／クリア
+       画面とタイトルの記録に表示する（フィーバーに一度も
+       入らなかったプレイでは結果画面に出さない。「もっと
+       生きのこる！」で続けた分も通算し、タイトルの記録は
+       他の記録と同じく保存され、記録リセットで0に戻る）
      - フィーバーが切れたら（+0で終了、イベント到達、突破、
        ゲームオーバー、クリア、リトライ）確率は初期値にリセットされ、
        次の周・次のゲームは通常モードから始まる */
@@ -986,11 +1278,14 @@
      鳴り終わる前に再タップされても判定はそのまま進む。 */
   /* mark は前演出の待機中にマンボウの中心の真上へ出す「？」の色で、
      テキストの色と同じにする（おや…？は金色・おやおや…？は赤・
-     おやおやおや…？は虹色グラデーション）。 */
+     おやおやおや…？は虹色グラデーション）。
+     dim は待機中のマンボウ表示画面の暗さの段階（1〜3）で、
+     確度（confirm）が上がるほど濃く暗くする
+     （.scene-box.tease-dim-1〜3、setSceneDim）。 */
   var FEVER_TEASES = [
-    { text: "おや…？",       cls: "oya-text",             mark: "#ffd166", chance: 0.03, confirm: 0.50, notes: [659, 988],   repeat: 1, interval: 0.44 },
-    { text: "おやおや…？",   cls: "oya-text oya-red",     mark: "#ff5252", chance: 0.01, confirm: 0.75, notes: [880, 1319],  repeat: 2, interval: 0.25 },
-    { text: "おやおやおや…？", cls: "oya-text oya-rainbow", mark: "rainbow", chance: 0.00, confirm: 0.90, notes: [1175, 1760], repeat: 2, interval: 0.25 }
+    { text: "おや…？",       cls: "oya-text",             mark: "#ffd166", chance: 0.03, confirm: 0.50, dim: 1, notes: [659, 988],   repeat: 1, interval: 0.44 },
+    { text: "おやおや…？",   cls: "oya-text oya-red",     mark: "#ff5252", chance: 0.01, confirm: 0.75, dim: 2, notes: [880, 1319],  repeat: 2, interval: 0.25 },
+    { text: "おやおやおや…？", cls: "oya-text oya-rainbow", mark: "rainbow", chance: 0.00, confirm: 0.90, dim: 3, notes: [1175, 1760], repeat: 2, interval: 0.25 }
   ];
   /* 特殊モード。魚群／クラゲ／チンアナゴの3種類に、それぞれ
      弱い版と強い版がある。見た目は弱い版が魚10匹／クラゲ1匹／
@@ -1021,8 +1316,13 @@
      フィーバー魚群（虹色魚が紛れた魚群）と重なり、魚群系は
      モードの魚群を出さずフィーバー魚群を優先する（二重に
      しない）。どちらもフィーバーが終わった時に通常モードに
-     戻る。試練イベントに入った時点で
-     終了するのは従来通り。そのスピンでバーが満タンになってイベントに
+     戻る。ただしバーが満タンになって「ピンチの予感…」へ
+     進む場合は、通常回転でもフィーバー終了画面を経由しても、
+     生き物をその時点まで残して「ピンチの予感…」が出た時に
+     滑らかに去らせる（魚は泳ぎ去り、クラゲは沈み、
+     チンアナゴは引っ込む。魚群系がフィーバー経由の場合は
+     フィーバー魚群のまま残してその時点で泳ぎ去らせる）。
+     そのスピンでバーが満タンになってイベントに
      入る場合はモード突入・強化・通常モードへの変化をせず
      イベントを優先する。
      モード名は表示せず、見た目だけで分かる形にする。
@@ -1120,31 +1420,92 @@
      10歳のまま、11周目を突破すると11歳になる。結果画面の
      「○歳まで生きのこった！」も同じ年齢で、1周目イベントで
      失敗したら0歳、10周クリアで10歳になる。
-     実際の計算は currentAge（段階表示の近く）で行う。 */
-  /* 段階表示（ひらがな表記）は年齢で切り替える：
-     0歳あかちゃん（1周目）／1〜3歳こども（2〜4周目）／
-     4〜6歳しょうねん（5〜7周目）／7〜9歳わかもの（8〜10周目）／
-     10歳〜おとな（クリア後・「もっと生きのこる！」の継続中）。
-     段階名の左側に年齢を付けて「0歳 あかちゃん」のように表示する。
-     実際の切り替えは stageName で行う */
-  var STAGE_NAMES = ["あかちゃん", "こども", "しょうねん", "わかもの", "おとな"];
+     実際の計算は currentAge（年齢・名前表示の近く）で行う。 */
+  /* マンボウの名前。タイトル画面のマンボウの上の入力欄で決められ、
+     ゲーム中は左上に年齢と並べて「0歳 名もなきマンボウ」のように
+     表示する（以前の「あかちゃん」等の段階名の代わり。
+     年齢はそのまま）。
+     デフォルトは「名もなきマンボウ」で、最大10文字（入力欄の
+     横幅も常に10文字分）。デフォルトから変えていない時は
+     名前の文字も薄く、名前を設定した後は名前の文字だけ濃く
+     表示する（周りの入力欄は薄いまま。切り替えは
+     refreshManbouNameAppearance）。
+     入力した名前は localStorage に保存し、次に開いた時も残る。
+     空欄にしたり保存先が使えない環境ではデフォルト名に戻る／
+     その場の表示だけは更新され、ゲーム自体は止めない。
+     「記録をリセット」では名前もデフォルト名に戻り、保存も
+     更新される（記録とは別の保存先だが、リセットで合わせて戻す）。
+     保存する時は名前の頭に目印（MANBOU_NAME_PREFIX）を付ける。
+     旧仕様の保存値は旧デフォルト名のまま保存されているだけの
+     場合があるため、新デフォルト名「名もなきマンボウ」に
+     読み替える（目印「v2:」付きの旧デフォルト名「マンボウ」と、
+     目印のないさらに旧いデフォルト名「マン次郎」が対象。
+     旧仕様で自分で付けた他の名前はそのまま残る。
+     「マンボウ」と付け直せば新しい目印付きで保存され、
+     次回も残る）。 */
+  var DEFAULT_MANBOU_NAME = "名もなきマンボウ";
+  var MANBOU_NAME_KEY = "manbouyu-cheng:manbou-name:v1";
+  var MANBOU_NAME_PREFIX = "v3:";
+  var PREV_MANBOU_NAME_PREFIX = "v2:";
+  var OLD_DEFAULT_MANBOU_NAME = "マンボウ";
+  var OLDER_DEFAULT_MANBOU_NAME = "マン次郎";
+  var MANBOU_NAME_MAX_LENGTH = 10;
+  function sanitizeManbouName(value) {
+    if (typeof value !== "string") return DEFAULT_MANBOU_NAME;
+    var name = Array.from(value.trim()).slice(0, MANBOU_NAME_MAX_LENGTH).join("").trim();
+    return name || DEFAULT_MANBOU_NAME;
+  }
+  function loadManbouName() {
+    try {
+      var raw = window.localStorage.getItem(MANBOU_NAME_KEY);
+      if (raw === null) return DEFAULT_MANBOU_NAME;
+      if (raw.indexOf(MANBOU_NAME_PREFIX) === 0) {
+        return sanitizeManbouName(raw.slice(MANBOU_NAME_PREFIX.length));
+      }
+      if (raw.indexOf(PREV_MANBOU_NAME_PREFIX) === 0) {
+        var prevName = raw.slice(PREV_MANBOU_NAME_PREFIX.length);
+        if (prevName.trim() === OLD_DEFAULT_MANBOU_NAME) return DEFAULT_MANBOU_NAME;
+        return sanitizeManbouName(prevName);
+      }
+      if (raw.trim() === OLDER_DEFAULT_MANBOU_NAME) return DEFAULT_MANBOU_NAME;
+      return sanitizeManbouName(raw);
+    } catch (e) { return DEFAULT_MANBOU_NAME; }
+  }
+  function saveManbouName() {
+    try {
+      window.localStorage.setItem(MANBOU_NAME_KEY, MANBOU_NAME_PREFIX + manbouName);
+    } catch (e) { /* 保存できなくても表示とゲームは続ける */ }
+  }
+  var manbouName = loadManbouName();
   /* マンボウの定位置（表示エリアは240×198）。
      イベント以外の時（通常・特殊モード・フィーバー中）は
      表示エリアの真ん中（120, 99）に置き、イベントの時は
-     従来の位置（102, 94）のままにする。バーが満タンになって
+     従来の位置（102, 94）のままにする。ただし釣り（hook）・
+     寄生虫（parasite）・クラゲ？ビニール？（jelly）・
+     海底洞窟（cave）は、イベント中も真ん中のままにする
+     （成功・失敗の専用演出も真ん中から始まり、クラゲを食べた
+     後や洞窟を抜けた後は真ん中へ戻る）。バーが満タンになって
      「ピンチの予感…」で待機している間は真ん中のままで、
-     タップしてイベントに進んだ時点からイベント位置へスッと
-     滑らかに移動し、イベントを突破したら真ん中へスッと戻る
-     （移動は loop の定位置への引き寄せで行う）。
+     タップしてイベントに進んだ時点から（上記4つ以外は）
+     イベント位置へスッと滑らかに移動し、イベントを突破したら
+     真ん中へスッと戻る（移動は loop の定位置への引き寄せで行う）。
      突破時のダッシュやクラゲを食べる動き、失敗時の演出など
      専用の動きがある間はそちらを優先する。 */
   var MANBOU_CENTER_X = 120, MANBOU_CENTER_Y = 99;
   var MANBOU_EVENT_X = 102, MANBOU_EVENT_Y = 94;
+  var CENTERED_EVENT_IDS = { hook: true, parasite: true, jelly: true, cave: true };
+  function isCenteredEvent(ev) {
+    return !!(ev && CENTERED_EVENT_IDS[ev.id]);
+  }
   var WAIT_MSG = "もっと成長できる！<br>どんどんまわそう！";
   var INITIAL_MSG = "ルーレットを <span class='hl'>タップ</span>して まわそう！<br>バーが 満タンになると イベント発生！<br>ステータスを 育てて 乗り切ろう！";
-  /* 試練イベント定義（判定用ステータスはイベントごとに2種類か3種類）。
-     バーが満タンになるたびに、この9つからランダムに1つを等確率で
-     抽選する（周をまたいだ重複排除はしない。全ステータス4イベントずつ）。
+  /* 試練イベント定義（判定用ステータスは基本2種類で、
+     釣りはかしこさ単独、寄生虫はけんこう単独、落雷はうん単独、
+     巨大イカはちから単独、イルカの群れはすばやさ単独。
+     海底洞窟はかしこさ＋うん）。
+     バーが満タンになるたびに、この15個からランダムに1つを等確率で
+     抽選する（直前と同じイベントは除外し、残り14個から抽選する。
+     新しいプレイの最初のイベントは全15個から抽選する）。
      成功の幅＝（判定ステータスの合計）÷（ステータスの数）× ダイス3つ合計で、
      結果の小数点以下は切り捨てる。判定位置（1〜range の抽選）が
      成功の幅以下なら成功。成功の幅が range 以上なら必ず成功。
@@ -1164,12 +1525,12 @@
       over: "シャチに たべられてしまった…"
     },
     {
-      id: "hook", statKeys: ["brain", "luck"], statNames: ["かしこさ", "うん"],
+      id: "hook", statKeys: ["brain"], statNames: ["かしこさ"],
       title: "釣り針の餌が目の前に垂れてきた！",
       over: "釣り上げられてしまった…"
     },
     {
-      id: "parasite", statKeys: ["hp", "health"], statNames: ["ちから", "けんこう"],
+      id: "parasite", statKeys: ["health"], statNames: ["けんこう"],
       title: "寄生虫がたくさんついた！",
       over: "寄生虫に やられてしまった…"
     },
@@ -1189,14 +1550,44 @@
       over: "ビニール袋を食べてしまった…"
     },
     {
-      id: "redtide", statKeys: ["hp", "brain", "health"], statNames: ["ちから", "かしこさ", "けんこう"],
+      id: "redtide", statKeys: ["speed", "health"], statNames: ["すばやさ", "けんこう"],
       title: "海が赤く濁ってきた！",
       over: "赤潮にやられてしまった…"
     },
     {
-      id: "net", statKeys: ["speed", "health", "luck"], statNames: ["すばやさ", "けんこう", "うん"],
+      id: "net", statKeys: ["hp", "brain"], statNames: ["ちから", "かしこさ"],
       title: "大きな網が迫ってきた！",
       over: "網にかかってしまった…"
+    },
+    {
+      id: "oil", statKeys: ["health", "luck"], statNames: ["けんこう", "うん"],
+      title: "海に油が浮いてきた！",
+      over: "油にまみれてしまった…"
+    },
+    {
+      id: "cave", statKeys: ["brain", "luck"], statNames: ["かしこさ", "うん"],
+      title: "海底洞窟の分かれ道に来た！",
+      over: "洞窟から出られなくなった…"
+    },
+    {
+      id: "cold", statKeys: ["hp", "health"], statNames: ["ちから", "けんこう"],
+      title: "冷たい海水が流れ込んできた！",
+      over: "冷たさに耐えられなかった…"
+    },
+    {
+      id: "thunder", statKeys: ["luck"], statNames: ["うん"],
+      title: "雷雲が近づいてきた！",
+      over: "雷に打たれてしまった…"
+    },
+    {
+      id: "squid", statKeys: ["hp"], statNames: ["ちから"],
+      title: "巨大イカが絡みついてきた！",
+      over: "巨大イカに捕まってしまった…"
+    },
+    {
+      id: "dolphin", statKeys: ["speed"], statNames: ["すばやさ"],
+      title: "イルカの群れが突っ込んできた！",
+      over: "イルカにぶつかってしまった…"
     }
   ];
   /* 周ごとの判定の幅：n周目は 100×n(n+1)/2
@@ -1213,7 +1604,7 @@
       displayScale: manbouScaleForTotal(5),  // 大きさ描画用の倍率（初期は総ステータス5で約0.5倍。目標倍率へなめらかに追従）
       stats: { hp: 1, speed: 1, brain: 1, health: 1, luck: 1 },
       talentKeys: rollTalentKeys(),  // 得意なパラメータ（隠しステータス。表示しない。「もっと生きのこる！」では引き継ぎ、新しいプレイで引き直し）
-      phase: "idle",          // title / idle / feverWait / feverMiss / spinning / event / eventWait / dice / judging / over / clear
+      phase: "idle",          // title / idle / feverWait / feverMiss / feverEndWait / spinning / event / eventWait / dice / judging / over / clear
       titleElapsed: 0,        // タイトル画面の開始からの秒数（登場アニメ用）
       doneEventLaps: {},      // 突破済みイベントの周
       cleared: false,         // 10周目突破で10歳・おとなになったか（続きの周でもtrueのまま）
@@ -1232,44 +1623,107 @@
       feverDonor: 1,         // 確率が減る側の目（+1から始まり+2,+3,+4と移る）
       feverSpinCount: 0,     // 今のフィーバーで回した回数（突入したスピンを含む。フィーバー終了で0に戻る）
       maxFeverSpinCount: 0,  // 最高フィーバー継続：1回のフィーバーで回した回数の、このプレイでの最大（0は未突入。リトライでリセット、「もっと生きのこる！」では累積）
+      feverTotalGain: 0,     // 今のフィーバー中に増えたステータスの合計（虹色魚の回り直し分も含む。終了画面の表示用で、突入時に0に戻す）
+      feverEndSpinCount: 0,  // 直前に終わったフィーバーの継続数（本回転数、虹色魚の回り直しは含まない。feverSpinCount は終了時に0に戻るので、終了画面の表示用に setFever が終了時点で控える）
+      bestFeverGain: 0,      // ベストフィーバー：1回のフィーバーで増えたステータス合計の、このプレイでの最大（リトライでリセット、「もっと生きのこる！」では累積）
+      feverEndAction: null,  // フィーバー終了画面でタップした後に進む先（通常待ち／「ピンチの予感…」等。待機中でなければ null）
       currentEvent: null,
       pendingEvent: null,     // 「ピンチの予感…」待機中に控えている次のイベント（タップで開始）
+      lastEventId: null,      // 直前に抽選したイベントのid（次回抽選で除外する。新しいプレイではnullに戻り全15個から抽選。「もっと生きのこる！」では引き継ぐ）
       /* イベントの脅威（シャチ・海流・釣り針・寄生虫・船・迷子・
-         クラゲ？ビニール？・赤潮・漁網）の描画状態。
+         クラゲ？ビニール？・赤潮・漁網・油流出・海底洞窟・
+         冷水塊・落雷・巨大イカ・イルカの群れ）の描画状態。
          kind で描き分け、mode は wait/in/chase/leave/lunge。
          tilt は漁網の成功時に網が斜めに傾く量。 */
       hazard: { active: false, kind: null, x: 330, y: 72, tx: MANBOU_EVENT_X, ty: MANBOU_EVENT_Y, mode: "wait", alpha: 1, progress: 0, tilt: 0 },
       manbou: { x: MANBOU_CENTER_X, y: MANBOU_CENTER_Y, dead: false, dash: 0, spin: 0, runOver: false,
                 swirl: false, swirlT: 0, swirlAng: 0, bite: false, gulp: false,
                 reeled: false, reelT: 0, netted: false, alpha: 1, scaleMul: 1, lostAway: false,
-                jellyEat: null, jellyT: 0 },
+                jellyEat: null, jellyT: 0, oiled: 0,     // oiled は油流出の失敗時に真っ黒になる具合 0〜1
+                grabbed: false, grabbedT: 0,   // 巨大イカに掴まれて引きずられる動き
+                knocked: false, knockT: 0, knockVx: 0, knockVy: 0,  // イルカにぶつかって吹っ飛ぶ動き
+                dodging: false, dodgeT: 0,     // イルカの群れを上下にすり抜ける動き
+                flip: false,                             // 右向きに反転（海底洞窟で間違った道へ泳ぐ時）
+                exitSwim: false, exitX: MANBOU_CENTER_X, exitY: MANBOU_CENTER_Y },   // 洞窟の入口へ泳いで消える動き
       shake: 0,
       particles: []
     };
   }
   resetState();
 
+  /* ================= ゲーム進行用タイマー =================
+     ルーレット・ダイス・判定・結果表示などの遅延処理は
+     gameTimeout / gameInterval で登録しておき、プレイを破棄して
+     初期状態に戻す時（resetGame。「もういっかい」と、ゲーム中の
+     オプションの「タイトルにもどる」）に clearGameTimers で
+     まとめて止める。回転中や判定の途中でタイトルに戻っても、
+     古いプレイの処理が後から走って新しいプレイやタイトル画面を
+     書き換えることはない。
+     BGMのスケジューラと「TAP TO START」の被せを消す処理は
+     プレイに紐づかないので対象外（従来通り window のタイマー）。 */
+  var gameTimeoutIds = {}, gameIntervalIds = {};
+  function gameTimeout(fn, ms) {
+    var id = window.setTimeout(function () {
+      delete gameTimeoutIds[id];
+      fn();
+    }, ms);
+    gameTimeoutIds[id] = true;
+    return id;
+  }
+  function gameInterval(fn, ms) {
+    var id = window.setInterval(fn, ms);
+    gameIntervalIds[id] = true;
+    return id;
+  }
+  function gameClearInterval(id) {
+    delete gameIntervalIds[id];
+    window.clearInterval(id);
+  }
+  function clearGameTimers() {
+    Object.keys(gameTimeoutIds).forEach(function (id) {
+      window.clearTimeout(Number(id));
+    });
+    Object.keys(gameIntervalIds).forEach(function (id) {
+      window.clearInterval(Number(id));
+    });
+    gameTimeoutIds = {};
+    gameIntervalIds = {};
+  }
+
   /* ================= DOM ================= */
   var $ = function (id) { return document.getElementById(id); };
   var slotsEl = $("slots"), messageEl = $("message"), textWindowEl = $("textWindow");
   var sceneBoxEl = $("sceneBox");
+  /* フィーバー前演出の待機中、マンボウ表示画面を暗くする段階
+     （0は通常の明るさ、1〜3は確度が上がるほど濃い暗転）。
+     前演出が出た時に付け、フィーバー突入／「気のせいだった…」の
+     決着時と resetGame で 0 に戻す。 */
+  function setSceneDim(level) {
+    sceneBoxEl.classList.toggle("tease-dim-1", level === 1);
+    sceneBoxEl.classList.toggle("tease-dim-2", level === 2);
+    sceneBoxEl.classList.toggle("tease-dim-3", level === 3);
+  }
   function setTextMode(mode) {
     textWindowEl.classList.toggle("mode-dice", mode === "dice");
   }
   function refreshTappable() {
     slotsEl.classList.toggle("tappable", state.phase === "idle");
     textWindowEl.classList.toggle("tappable",
-      state.phase === "event" || state.phase === "eventWait");
+      state.phase === "event" || state.phase === "eventWait" ||
+      state.phase === "feverEndWait");
     /* マンボウ表示エリアも、ルーレット待ち（idle）・イベントの
        ダイス待ち（event）・フィーバー前演出の待機中（feverWait）・
+       フィーバー終了画面の待機中（feverEndWait）・
        「ピンチの予感…」の待機中（eventWait）はタップで進められる。
        回転中・ダイス回転中・判定カーソル中は付けないので、
        連打で二重に進むことはない */
     sceneBoxEl.classList.toggle("tappable",
       state.phase === "idle" || state.phase === "event" ||
-      state.phase === "feverWait" || state.phase === "eventWait");
+      state.phase === "feverWait" || state.phase === "eventWait" ||
+      state.phase === "feverEndWait");
     document.body.classList.toggle("fever-wait", state.phase === "feverWait");
     document.body.classList.toggle("event-wait", state.phase === "eventWait");
+    document.body.classList.toggle("fever-end-wait", state.phase === "feverEndWait");
   }
   function setPhase(phase) {
     state.phase = phase;
@@ -1312,26 +1766,43 @@
   diceEls.forEach(function (el) { drawDie(el, 1); });
 
   function setMessage(html) { messageEl.innerHTML = "<span>" + html + "</span>"; }
-  function stageName() {
-    var age = currentAge();
-    if (age >= MAX_LAP) return STAGE_NAMES[4];   // 10歳〜 おとな
-    if (age >= 7) return STAGE_NAMES[3];         // 7〜9歳 わかもの
-    if (age >= 4) return STAGE_NAMES[2];         // 4〜6歳 しょうねん
-    if (age >= 1) return STAGE_NAMES[1];         // 1〜3歳 こども
-    return STAGE_NAMES[0];                       // 0歳 あかちゃん
-  }
   /* 現在の年齢。イベント突破回数そのもので、最初は0歳、
      突破のたびに1歳増える。クリア直後はまだ lap が10のままなので、
      突破回数は lap-1 と MAX_LAP の大きい方で数える
      （「もっと生きのこる！」で lap が進めば
-     lap-1 がそのまま年齢になる）。段階表示・結果画面・
+     lap-1 がそのまま年齢になる）。年齢・名前表示・結果画面・
      タイトルの最高年齢記録はすべてこの年齢を使う。 */
   function currentAge() {
     return Math.max(state.lap - 1, state.cleared ? MAX_LAP : 0);
   }
   function refreshHud() {
     $("barFill").style.width = (state.growth / GROWTH_MAX * 100) + "%";
-    $("stageLabel").textContent = currentAge() + "歳 " + stageName();
+    $("stageLabel").textContent = currentAge() + "歳 " + manbouName;
+  }
+  /* 名前入力欄の文字の濃さを切り替える。欄の中身がデフォルト名
+     「名もなきマンボウ」（または空欄で、確定するとデフォルト名に
+     戻る状態）の時は名前も薄く、デフォルトと違う名前が入っている
+     時は is-custom を付けて名前の文字だけ濃くする
+     （周りの入力欄は CSS 側で常に薄いまま）。
+     入力のたびにも呼ぶので、打ち替えた瞬間から濃さが変わる */
+  function refreshManbouNameAppearance() {
+    var input = $("manbouNameInput");
+    var box = $("titleNameBox");
+    if (!input || !box) return;
+    var shown = input.value.trim();
+    box.classList.toggle("is-custom", !!shown && shown !== DEFAULT_MANBOU_NAME);
+  }
+  /* 名前入力欄の内容を確定する（欄から離れた時・Enter・
+     ゲーム開始時）。前後の空白を取り除き、空欄ならデフォルト名に
+     戻して、保存と左上の表示を更新する */
+  function commitManbouNameInput() {
+    var input = $("manbouNameInput");
+    if (!input) return;
+    manbouName = sanitizeManbouName(input.value);
+    input.value = manbouName;
+    refreshManbouNameAppearance();
+    saveManbouName();
+    refreshHud();
   }
   /* フィーバー状態と画面表示をまとめて切り替える。
      body の fever クラスで画面全体の虹色グラデーション点滅が付き、
@@ -1413,17 +1884,33 @@
     } else if (turningOff && state.feverSchoolElapsed !== null) {
       state.feverSchoolLeaveElapsed = 0;
     }
+    /* 継続数はフィーバー終了画面で表示するが、下で
+       feverSpinCount が0に戻るので、終了した時点の回数を
+       先に控えておく（フィーバーでない時に setFever(false) が
+       重なっても turningOff でないので上書きされない） */
+    if (turningOff) state.feverEndSpinCount = state.feverSpinCount;
     /* 突入時は初期確率から、終了時は初期確率へリセット。
        今のフィーバーの回数も突入時・終了時に0に戻す
        （突入したスピン自体は startSpin で1と数える。
-       最高フィーバー継続 maxFeverSpinCount はここでは消さず、
-       リトライの resetState でだけリセットされる） */
+       最高フィーバー継続 maxFeverSpinCount とベストフィーバー
+       bestFeverGain はここでは消さず、リトライの resetState で
+       だけリセットされる） */
     if (turningOn || !state.fever) {
       resetFeverWeights();
       state.feverSpinCount = 0;
     }
+    /* フィーバー中に増えたステータスの合計は突入時に0に戻す
+       （終了画面で表示するので、終了時には消さない） */
+    if (turningOn) state.feverTotalGain = 0;
     document.body.classList.toggle("fever", state.fever);
-    $("feverChip").classList.toggle("show", state.fever);
+    /* 「フィーバー！」表示はフィーバー中だけ。終了画面の表示
+       （ended）は showFeverEnd が setFever(false) の後に付けるので、
+       ここでは常に外して文言も戻しておく（リトライ・タイトルへ
+       戻る時も終了画面が残らない） */
+    var feverChipEl = $("feverChip");
+    feverChipEl.classList.toggle("show", state.fever);
+    feverChipEl.classList.remove("ended");
+    feverChipEl.textContent = "フィーバー！";
     $("sceneBox").classList.toggle("fever", state.fever);
     textWindowEl.classList.toggle("fever", state.fever);
     slotsEl.classList.toggle("fever", state.fever);
@@ -1438,6 +1925,10 @@
      外れて「気のせいだった…」で終わる時も、弱い版・強い版
      どちらでも）、確率の上ではその時点で通常モードにしつつ、
      生き物だけが少しずつ去っていく退場アニメを残す（leaveMode）。
+     バーが満タンになって「ピンチの予感…」が出る時も同じく、
+     その時点で生き物が滑らかに去り始める（leaveModeForPinch。
+     フィーバー終了画面を経由する場合も、終了画面の間は
+     生き物を残して「ピンチの予感…」の時点で去らせる）。
      モード名はどこにも表示しない。 */
   function setMode(id) {
     state.mode = id;
@@ -1468,6 +1959,44 @@
     state.modeLeaveId = null;
     state.modeLeaveElapsed = null;
   }
+  function isSchoolMode(id) {
+    return id === "school" || id === "schoolWeak";
+  }
+  /* 「ピンチの予感…」が出た時点で、特殊モードの生き物を
+     滑らかに去らせる（魚は左へ泳ぎ去り、クラゲは沈み、
+     チンアナゴは砂に引っ込む。弱い版から通常モードに戻る時と
+     同じ退場アニメ）。すでに退場中ならそのまま続ける。
+     魚群系モード中にフィーバーになってフィーバー終了画面を
+     経由した場合は、魚はフィーバー魚群（虹色魚入り）の姿のまま
+     残してある（holdFeverSchoolForPinch）ので、その退場を
+     ここで始める。モードの魚群として描き直すと虹色魚が
+     パッと通常の魚に変わってしまうため、魚群系では
+     フィーバー魚群が残っている間はモード側を消すだけにする */
+  function leaveModeForPinch() {
+    if (!state.fever && state.feverSchoolElapsed !== null &&
+        state.feverSchoolLeaveElapsed === null) {
+      state.feverSchoolLeaveElapsed = 0;   // 残してあったフィーバー魚群が泳ぎ去る
+    }
+    if (!state.mode) return;
+    if (isSchoolMode(state.mode) && state.feverSchoolElapsed !== null) {
+      clearMode();   // 魚の見た目はフィーバー魚群側が退場まで担う
+      return;
+    }
+    leaveMode(state.mode);
+  }
+  /* フィーバー終了画面の後に「ピンチの予感…」へ進む回で、
+     魚群系モードだった場合に呼ぶ（setFever(false) の直後）。
+     setFever(false) が始めたフィーバー魚群の退場を取り消して
+     魚群を残し、「ピンチの予感…」の時点で泳ぎ去らせる
+     （leaveModeForPinch）。モード側はここで消しておく。
+     フィーバーが終わると drawModeVisual がモードの魚群も
+     描くようになるので、消さないとフィーバー魚群と二重に
+     なってしまう。クラゲ系・チンアナゴ系はモードを残したまま
+     終了画面を待ち、ピンチの時点で leaveMode で去らせる */
+  function holdFeverSchoolForPinch() {
+    state.feverSchoolLeaveElapsed = null;
+    clearMode();
+  }
   /* 大きさの目標倍率。現在の総ステータスから
      manbouScaleForTotal（0.5＋総ステータス÷50×0.06、上限なし）
      で決まる。displayScale がなめらかに追従するので、
@@ -1476,11 +2005,15 @@
   function targetManbouScale() {
     return manbouScaleForTotal(totalStats());
   }
-  /* バー満タン時に呼ばれる。9イベントから等確率で1つ抽選し、
-     その周の判定の幅を付けて返す。突破済みの周では null。 */
+  /* バー満タン時に呼ばれる。直前と同じイベントを除外した
+     残り14イベントから等確率で1つ抽選し（新しいプレイの
+     最初は直前がないので全15イベントから）、その周の判定の
+     幅を付けて返す。突破済みの周では null。 */
   function drawEvent(lap) {
     if (state.doneEventLaps[lap]) return null;
-    var def = EVENT_DEFS[Math.floor(Math.random() * EVENT_DEFS.length)];
+    var candidates = EVENT_DEFS.filter(function (d) { return d.id !== state.lastEventId; });
+    var def = candidates[Math.floor(Math.random() * candidates.length)];
+    state.lastEventId = def.id;
     return {
       id: def.id, statKeys: def.statKeys.slice(), statNames: def.statNames.slice(),
       title: def.title, over: def.over,
@@ -1635,6 +2168,29 @@
     o.connect(g); g.connect(sfxGain || audioCtx.destination);
     o.start(t); o.stop(t + dur + 0.02);
   }
+  /* 効果音用のノイズ（電気が弾けるバチバチ音など）。
+     高い周波数だけを通すので、低い轟音にはならない。
+     sfxGain を通るのでBGMとは別に音量調整できる */
+  var sfxNoiseBuffer = null;
+  function sfxNoise(dur, vol, delay, filterFreq) {
+    if (!audioCtx || audioVolumes.sfx <= 0) return;
+    if (!sfxNoiseBuffer) {
+      sfxNoiseBuffer = audioCtx.createBuffer(1, audioCtx.sampleRate, audioCtx.sampleRate);
+      var data = sfxNoiseBuffer.getChannelData(0);
+      for (var i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    }
+    var t = audioCtx.currentTime + (delay || 0);
+    var src = audioCtx.createBufferSource();
+    src.buffer = sfxNoiseBuffer; src.loop = true;
+    var filter = audioCtx.createBiquadFilter();
+    filter.type = "highpass";
+    filter.frequency.value = filterFreq || 2000;
+    var g = audioCtx.createGain();
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(filter); filter.connect(g); g.connect(sfxGain || audioCtx.destination);
+    src.start(t, Math.random() * 0.5); src.stop(t + dur + 0.02);
+  }
   var sfx = {
     tick:    function () { tone(880, 0.03, "square", 0.018); },
     /* オプションメニューで効果音スライダーを動かした時の確認音 */
@@ -1716,6 +2272,29 @@
     success: function () { [523, 659, 784, 1047].forEach(function (f, i) { tone(f, 0.2, "triangle", 0.08, i * 0.11); }); },
     /* イベント失敗音は全イベント共通のこの1種類だけ */
     fail:    function () { tone(392, 0.35, "sawtooth", 0.05, 0, 196); tone(196, 0.6, "sawtooth", 0.05, 0.3, 65); },
+    /* 落雷の直撃音（バチバチッと電気が弾ける音）。
+       低い轟音は入れず、短い高音ノイズの破裂を不規則な
+       間隔で重ねて放電らしくする。破裂の芯として、高い
+       矩形波が一瞬で下がる音も数か所に重ねる */
+    thunder: function () {
+      // [開始秒, 長さ秒, 音量, ハイパスの周波数]
+      [[0,     0.09,  0.14,  1400],
+       [0.045, 0.05,  0.105, 2200],
+       [0.085, 0.035, 0.125, 1800],
+       [0.13,  0.06,  0.095, 2600],
+       [0.185, 0.03,  0.115, 2000],
+       [0.23,  0.045, 0.085, 3000],
+       [0.29,  0.03,  0.095, 2400],
+       [0.345, 0.055, 0.075, 3200],
+       [0.42,  0.04,  0.055, 2800]].forEach(function (b) {
+        sfxNoise(b[1], b[2], b[0], b[3]);
+      });
+      // [開始秒, 開始周波数, 終了周波数]
+      [[0, 3400, 900], [0.085, 4200, 1300], [0.185, 3800, 1100],
+       [0.29, 4600, 1500], [0.42, 4000, 1700]].forEach(function (c) {
+        tone(c[1], 0.045, "square", 0.032, c[0], c[2]);
+      });
+    },
     clear:   function () { [523, 659, 784, 1047, 784, 1047, 1319].forEach(function (f, i) { tone(f, 0.22, "triangle", 0.08, i * 0.13); }); }
   };
   /* ================= BGM =================
@@ -1927,7 +2506,7 @@
     }
   }
   function stopBgm() {
-    if (bgmTimer !== null) { clearInterval(bgmTimer); bgmTimer = null; }
+    if (bgmTimer !== null) { window.clearInterval(bgmTimer); bgmTimer = null; }
     bgmScene = null;
   }
   /* 場面の曲に切り替える。同じ場面の曲が再生中なら何もしない
@@ -1948,7 +2527,7 @@
     bgmStepDur = 60 / track.bpm / 4;
     bgmStep = 0;
     bgmNextTime = audioCtx.currentTime + 0.06;
-    bgmTimer = setInterval(scheduleBgm, 40);
+    bgmTimer = window.setInterval(scheduleBgm, 40);
     scheduleBgm();
   }
 
@@ -1958,6 +2537,15 @@
      音量に反映され（BGMは聞きながら調整できる。効果音は
      確認音が鳴る）、設定は保存されて次に開いた時も残る。
      スライダーを0にすれば、その音だけ消音になる。
+     開いた場所で下のボタンが変わる：タイトル画面から開いた時は
+     「記録をリセット」（最高年齢・最高総ステータス・
+     最高フィーバー継続・ベストフィーバーを0に戻す。
+     音量設定はそのまま）、
+     ゲーム中は「タイトルにもどる」（今のプレイを破棄して
+     タイトルへ戻る。記録・音量設定はそのまま）。
+     どちらも押しただけでは実行せず、「ほんとうに〜しますか？」の
+     確認を出して「はい」でだけ実行する（実行したらメニューを
+     閉じる。「いいえ」や閉じる操作では何も変わらない）。
      開いている間は画面全体を覆うのでルーレット等の操作は
      受け付けず、閉じるボタンかパネルの外側タップで閉じる。
      フィーバー前演出の待機中に開いても、突入判定には進まない
@@ -1967,6 +2555,9 @@
   var lastOptionTriggerEl = optionBtnEl;   // 閉じた時にフォーカスを戻すボタン
   var optionOverlayEl = $("optionOverlay");
   var bgmSliderEl = $("bgmVolume"), sfxSliderEl = $("sfxVolume");
+  var optionActionBtnEl = $("optionActionBtn");
+  var optionConfirmEl = $("optionConfirm");
+  var optionContext = "game";   // "title"（記録をリセット）/ "game"（タイトルにもどる）
   function updateSliderUi(sliderEl, valueEl, percent) {
     sliderEl.value = percent;
     sliderEl.style.setProperty("--fill", percent + "%");
@@ -1977,18 +2568,37 @@
     updateSliderUi(sfxSliderEl, $("sfxVolumeValue"), Math.round(audioVolumes.sfx * 100));
   }
   function isOptionOpen() { return optionOverlayEl.classList.contains("show"); }
+  /* 確認表示を閉じる（開き直した時や、メニューを閉じた時に
+     確認が出たまま残らないようにする） */
+  function hideOptionConfirm() {
+    optionConfirmEl.hidden = true;
+    optionActionBtnEl.setAttribute("aria-expanded", "false");
+  }
   function openOption(triggerEl) {
     ensureAudio();
     syncOptionUi();
     lastOptionTriggerEl = triggerEl || optionBtnEl;
+    /* 開いたボタンで下のボタンを出し分ける：タイトル画面用なら
+       「記録をリセット」、ゲーム画面用なら「タイトルにもどる」 */
+    optionContext = lastOptionTriggerEl === titleOptionBtnEl ? "title" : "game";
+    optionActionBtnEl.textContent =
+      optionContext === "title" ? "記録をリセット" : "タイトルにもどる";
+    $("optionConfirmText").textContent =
+      optionContext === "title" ? "ほんとうにリセットしますか？" : "ほんとうにもどりますか？";
+    hideOptionConfirm();
     optionOverlayEl.classList.add("show");
     optionBtnEls.forEach(function (el) { el.setAttribute("aria-expanded", "true"); });
     bgmSliderEl.focus();
   }
-  function closeOption() {
+  /* restoreFocus が false の時はフォーカスを戻さない
+     （「タイトルにもどる」実行時は、戻り先のタイトル画面へ
+     フォーカスを移すため） */
+  function closeOption(restoreFocus) {
     if (!isOptionOpen()) return;
+    hideOptionConfirm();
     optionOverlayEl.classList.remove("show");
     optionBtnEls.forEach(function (el) { el.setAttribute("aria-expanded", "false"); });
+    if (restoreFocus === false) return;
     /* 開いた時のボタンへ戻す（タイトル用はタイトル表示中だけ
        見えているので、隠れている場合はゲーム画面用へ戻す） */
     (lastOptionTriggerEl.hidden ? optionBtnEl : lastOptionTriggerEl).focus();
@@ -2004,6 +2614,45 @@
     ensureAudio();
     sfx.tick();
     closeOption();
+  });
+  /* 「記録をリセット」／「タイトルにもどる」は押しただけでは
+     実行せず、確認を出す（もう一度押すと確認を閉じる） */
+  optionActionBtnEl.addEventListener("click", function () {
+    ensureAudio();
+    sfx.tick();
+    if (optionConfirmEl.hidden) {
+      optionConfirmEl.hidden = false;
+      optionActionBtnEl.setAttribute("aria-expanded", "true");
+      /* 誤って実行しないよう、最初は「いいえ」にフォーカスする */
+      $("optionConfirmNo").focus();
+    } else {
+      hideOptionConfirm();
+    }
+  });
+  $("optionConfirmNo").addEventListener("click", function () {
+    ensureAudio();
+    sfx.tick();
+    hideOptionConfirm();
+    optionActionBtnEl.focus();
+  });
+  $("optionConfirmYes").addEventListener("click", function () {
+    ensureAudio();
+    if (optionContext === "title") {
+      /* 記録を0に戻し、名前もデフォルトに戻す（音量設定はそのまま）。
+         閉じるとタイトル画面の記録が消え、名前が薄い
+         デフォルト表示に戻っているのが見える */
+      sfx.growth();
+      resetRecords();
+      closeOption();
+    } else {
+      /* 今のプレイを破棄してタイトルへ（記録・音量設定はそのまま。
+         回転中・判定の途中でも、resetGame が進行用タイマーを
+         止めるので古い処理は走らない） */
+      sfx.growth();
+      closeOption(false);
+      returnToTitle();
+      $("titleOverlay").focus();
+    }
   });
   /* パネルの外側タップで閉じる（パネル内のタップでは閉じない）。
      スライダーをドラッグしてパネルの外で離した場合に
@@ -2038,15 +2687,25 @@
   });
   /* 離した時にも最終の音量で確認音を鳴らす */
   sfxSliderEl.addEventListener("change", previewSfxVolume);
-  /* Escで閉じ、Tabはメニュー内の要素だけを巡るようにする */
+  /* Escで閉じ（確認が出ている時は確認だけを閉じ）、
+     Tabはメニュー内の要素だけを巡るようにする */
   optionOverlayEl.addEventListener("keydown", function (e) {
     if (e.key === "Escape") {
       e.preventDefault();
-      closeOption();
+      if (!optionConfirmEl.hidden) {
+        hideOptionConfirm();
+        optionActionBtnEl.focus();
+      } else {
+        closeOption();
+      }
       return;
     }
     if (e.key !== "Tab") return;
-    var focusables = [bgmSliderEl, sfxSliderEl, $("optionCloseBtn")];
+    var focusables = [bgmSliderEl, sfxSliderEl, optionActionBtnEl];
+    if (!optionConfirmEl.hidden) {
+      focusables.push($("optionConfirmYes"), $("optionConfirmNo"));
+    }
+    focusables.push($("optionCloseBtn"));
     var index = focusables.indexOf(document.activeElement);
     e.preventDefault();
     if (e.shiftKey) {
@@ -2103,20 +2762,34 @@
     }
   }
 
-  /* --- マンボウ（左向き） local座標: 体中心(0,0) 半径26x24 --- */
-  function drawManbou(cx, cy, s, t, dead, gulp) {
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.scale(s, s);
-    if (state.manbou.spin) ctx.rotate(state.manbou.spin);
+  /* --- マンボウ（左向き） local座標: 体中心(0,0) 半径26x24 ---
+     ドット（1x1の四角）の集まりをそのまま縮小して描くと、
+     各ドットの縁が半透明になって重なり、体の後ろを流れる
+     魚群などの背景が透けて見えてしまう。そのため一度
+     4倍の別キャンバスに不透明に描き切ってから、画面へ
+     縮小転写する。転写の時だけ全体をほんの少し（不透明度
+     0.9）透けさせ、後ろの魚群がうっすら見えるようにする。
+     洞窟へ消える時などの意図的な薄れは、呼び出し側の
+     globalAlpha にこの分を掛けるので従来通り効く。
+     タイトルも同じ描画を使う */
+  var MANBOU_ALPHA = 0.9;
+  var MANBOU_SS = 4, MANBOU_BOX_X = 32, MANBOU_BOX_Y = 42;
+  var manbouCv = document.createElement("canvas");
+  manbouCv.width = MANBOU_BOX_X * 2 * MANBOU_SS;
+  manbouCv.height = MANBOU_BOX_Y * 2 * MANBOU_SS;
+  var manbouCtx = manbouCv.getContext("2d");
+  function drawManbou(cx, cy, s, t, dead, gulp, eyeRefScale) {
+    var targetCtx = ctx;
+    ctx = manbouCtx;
+    ctx.setTransform(MANBOU_SS, 0, 0, MANBOU_SS,
+      MANBOU_BOX_X * MANBOU_SS, MANBOU_BOX_Y * MANBOU_SS);
+    ctx.globalAlpha = 1;
+    ctx.clearRect(-MANBOU_BOX_X, -MANBOU_BOX_Y, MANBOU_BOX_X * 2, MANBOU_BOX_Y * 2);
     var flap = Math.sin(t * 7) * 3.2;
-    /* 体の色は濃く・はっきりさせて、ほぼ不透明でくっきり見える
-       ようにする（描画自体の不透明度は元々最大で、薄く見えたのは
-       海の色に近い淡い配色のため）。
-       フィーバー中もマンボウ本体は通常の色のままにする
-       （虹色になるのは後ろを流れる魚群の中の虹色魚と、
-       「フィーバー！」の文字・画面の虹色フラッシュだけ。
-       大きさの脈動は drawScene 側で残す） */
+    /* 配色は元の淡い色のまま。フィーバー中もマンボウ本体は
+       通常の色のままにする（虹色になるのは後ろを流れる
+       魚群の中の虹色魚と、「フィーバー！」の文字・画面の
+       虹色フラッシュだけ。大きさの脈動は drawScene 側で残す） */
     var OUT = "#0f2f42";
     var FIN = "#6b97a3";
     var FIN_D = "#4d7d8c";
@@ -2128,7 +2801,7 @@
       var ty = -15 + i * 5;
       px(23, ty, 4 + (i % 2), 4, i % 2 ? FIN_D : FIN);
     }
-    // 体（フィーバー中も濃いめの通常色のまま）
+    // 体（フィーバー中も通常色のまま）
     fillEllipse(0, 0, 26, 24, function (nx, ny, x, y) {
       var hash = ((x * 37 + y * 91) % 23 + 23) % 23;
       var base = ny < -0.35 ? "#6f8f9a" : (ny > 0.45 ? "#e3d9b8" : "#a3bab2");
@@ -2149,18 +2822,46 @@
       px(-26, 1, 4, 2, OUT);
       px(-25, 3, 3, 1.4, "#c97b74");
     }
-    // 目
+    // 目。本体の倍率（eyeRefScale。省略時は s）が1未満の間は、
+    // 目だけをその逆数倍で描いて画面上では常に1倍相当の大きさを
+    // 保つ（1倍以下にはならない）。本体が1倍を超えたら従来通り
+    // 本体と一緒に拡大する。白目・黒目・ハイライトの位置も目の
+    // 中心（-16,-6）を基準に同じ倍率で広げ、死んだ目の×も同じ
+    // 扱いにする。遠ざかって縮む演出（scaleMul）は eyeRefScale に
+    // 含めないので、その時は目も本体と一緒に縮む。
+    var eyeRef = eyeRefScale || s;
+    var eyeScale = (eyeRef > 0 && eyeRef < 1) ? 1 / eyeRef : 1;
     if (dead) {
-      ctx.strokeStyle = OUT; ctx.lineWidth = 1.6;
+      var eyeHalf = 3 * eyeScale;
+      ctx.strokeStyle = OUT; ctx.lineWidth = 1.6 * eyeScale;
       ctx.beginPath();
-      ctx.moveTo(-19, -9); ctx.lineTo(-13, -3);
-      ctx.moveTo(-13, -9); ctx.lineTo(-19, -3);
+      ctx.moveTo(-16 - eyeHalf, -6 - eyeHalf); ctx.lineTo(-16 + eyeHalf, -6 + eyeHalf);
+      ctx.moveTo(-16 + eyeHalf, -6 - eyeHalf); ctx.lineTo(-16 - eyeHalf, -6 + eyeHalf);
       ctx.stroke();
     } else {
-      fillEllipse(-16, -6, 3.6, 3.6, function () { return "#ffffff"; }, OUT);
-      fillEllipse(-16.6, -6, 2, 2, function () { return "#0c2231"; }, null);
-      px(-17.4, -7.4, 1.2, 1.2, "#ffffff");
+      fillEllipse(-16, -6, 3.6 * eyeScale, 3.6 * eyeScale,
+        function () { return "#ffffff"; }, OUT);
+      fillEllipse(-16 - 0.6 * eyeScale, -6, 2 * eyeScale, 2 * eyeScale,
+        function () { return "#0c2231"; }, null);
+      var hl = 1.2 * eyeScale;
+      px(-16 - 1.4 * eyeScale, -6 - 1.4 * eyeScale, hl, hl, "#ffffff");
     }
+    // 別キャンバスに描き切ったマンボウを画面へ転写する。
+    // 縮小時の補間を有効にして輪郭を滑らかに背景と馴染ませ、
+    // 全体はほんの少しだけ透けさせる（MANBOU_ALPHA）。
+    // 位置は整数ピクセルに丸める：上下の漂いが小数ピクセルで
+    // 動くと、小さい時は数ピクセルしかない目が毎フレーム
+    // 違う形に潰れて揺らいで見えるため（シャチと同じ扱い）
+    ctx = targetCtx;
+    ctx.save();
+    ctx.globalAlpha *= MANBOU_ALPHA;
+    ctx.translate(Math.round(cx), Math.round(cy));
+    ctx.scale(state.manbou.flip ? -s : s, s);   // flip の時は右向き
+    if (state.manbou.spin) ctx.rotate(state.manbou.spin);
+    ctx.imageSmoothingEnabled = true;
+    if ("imageSmoothingQuality" in ctx) ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(manbouCv, -MANBOU_BOX_X, -MANBOU_BOX_Y,
+      MANBOU_BOX_X * 2, MANBOU_BOX_Y * 2);
     ctx.restore();
   }
 
@@ -2222,10 +2923,10 @@
     scale = scale || 1;
     ctx.save();
     ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
-    // 左へ流れる潮の筋（渦が大きいほど長く。速さは一定）
+    // 左から右へ流れる潮の筋（渦が大きいほど長く。速さは一定）
     for (var i = 0; i < 7; i++) {
       var sy = 26 + i * 22;
-      var sx = ((i * 67 - t * 95) % 340 + 340) % 340 - 60;   // 流れる速さは大きさによらず一定
+      var sx = ((i * 67 + t * 95) % 340 + 340) % 340 - 60;   // 流れる速さは大きさによらず一定
       ctx.globalAlpha = Math.max(0, Math.min(1, alpha)) * 0.55;
       px(sx, sy, 30 * scale, 3, "#bdeaff");
       px(sx + 38 * scale, sy + 6, 18 * scale, 2.4, "#8fd8f2");
@@ -2383,12 +3084,15 @@
   var QUESTION_MARK = [
     ".XXX.", "X...X", "....X", "...X.", "..X..", ".....", "..X.."
   ];
-  function drawQuestion(x, y, s, color) {
+  function drawQuestion(x, y, s, color, alpha) {
+    ctx.save();
+    if (alpha !== undefined) ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
     QUESTION_MARK.forEach(function (row, ry) {
       for (var rx = 0; rx < row.length; rx++) {
         if (row.charAt(rx) === "X") px(x + rx * s, y + ry * s, s, s, color);
       }
     });
+    ctx.restore();
   }
   function drawLostSea(t, hz) {
     var dark = Math.max(0, Math.min(1, hz.alpha));
@@ -2714,6 +3418,920 @@
     return hz.kind === "net" && hz.mode === "lunge" && hz.progress > 0.55;
   }
 
+  /* --- 油流出：画面の上の方に来た壊れた船と、漏れた油の膜。
+         hz.x が船の横ずれ（登場時は右から入ってくる）、
+         hz.y が船の上下ずれ、hz.alpha が油膜の広がり具合 0〜1。
+         成功時（leave）は船が右へ去り、油膜が左へ流れ去って消える。
+         失敗時（lunge）は船が傾いて沈みかけ、油がどんどん漏れて
+         油膜が下へ広がり、マンボウが真っ黒になって沈む。 --- */
+  function oilSlickGeom(hz) {
+    var spread = Math.max(0, Math.min(1, hz.alpha));
+    var slide = hz.mode === "leave" ? -hz.progress * 58 : 0;
+    var descent = hz.mode === "lunge" ? Math.min(1, hz.progress / 1.5) : 0;
+    return {
+      spread: spread, slide: slide, descent: descent,
+      cx: 172 - spread * 30 + slide,
+      cy: 26 + descent * 13,   // 船と同じ高さ（船底の位置。失敗時は下へ広がる）
+      rx: 20 + spread * 74,
+      ry: 5 + spread * 4 + descent * 9
+    };
+  }
+  function drawOilSlick(t, hz, layer) {
+    var g = oilSlickGeom(hz);
+    if (g.spread <= 0.01) return;
+    var i, fx, fy;
+    if (layer === "front") {
+      // 水面の油膜の虹色のきらめき（マンボウのヒレ先にも重なる）
+      ctx.save();
+      ctx.globalAlpha = g.spread * 0.75;
+      for (i = 0; i < 14; i++) {
+        fx = ((i * 41) % 100) / 100 * 2 - 1;
+        fy = ((i * 59) % 100) / 100 * 2 - 1;
+        px(g.cx + fx * g.rx * 0.94,
+           g.cy + fy * g.ry * 0.8 * Math.sqrt(Math.max(0, 1 - fx * fx)) + Math.sin(t * 2.2 + i * 1.7) * 1.1,
+           2.6, 1.8, "hsl(" + Math.floor((i * 53 + t * 55) % 360) + ", 85%, 68%)");
+      }
+      ctx.restore();
+      if (g.descent <= 0.03) return;
+      // 失敗時：油の雲がマンボウの周りに広がり、油の滴が降ってくる
+      var mb = state.manbou;
+      ctx.save();
+      ctx.globalAlpha = g.descent * 0.3;
+      fillEllipse(mb.x, mb.y - 4, 16 + g.descent * 46, 12 + g.descent * 34,
+                  function () { return "#0d0f14"; }, null);
+      ctx.restore();
+      ctx.save();
+      for (i = 0; i < 26; i++) {
+        var p = (t * 0.7 + i * 0.37) % 1;
+        var dx = g.cx - g.rx + ((i * 53) % 100) / 100 * g.rx * 2;
+        var dy = g.cy + 4 + p * 58;
+        ctx.globalAlpha = g.descent * (1 - p) * 0.9;
+        px(dx, dy, 2.2, 4.6, "#14161e");
+        px(dx + 0.4, dy + 0.6, 1, 1.4,
+           "hsl(" + Math.floor((i * 67 + t * 70) % 360) + ", 85%, 68%)");
+      }
+      ctx.restore();
+      return;
+    }
+    // 油膜の本体（虹色の縁・黒い膜・虹色の照り・きらめき）
+    ctx.save();
+    ctx.globalAlpha = g.spread;
+    fillEllipse(g.cx, g.cy, g.rx + 3, g.ry + 2, function () {
+      return "hsla(" + Math.floor((t * 36) % 360) + ", 80%, 60%, .5)";
+    }, null);
+    for (i = -3; i <= 3; i++) {
+      fillEllipse(g.cx + i * g.rx / 3.4, g.cy + Math.sin(t * 1.8 + i * 1.7) * 2.2,
+                  g.rx / 3.6, g.ry * 0.78, function () { return "rgba(15,17,24,.9)"; }, null);
+    }
+    fillEllipse(g.cx, g.cy, g.rx, g.ry, function () { return "rgba(15,17,24,.92)"; }, null);
+    fillEllipse(g.cx - g.rx * 0.28, g.cy - g.ry * 0.28, g.rx * 0.6, g.ry * 0.55, function () {
+      return "hsla(" + Math.floor((t * 30) % 360) + ", 80%, 60%, .28)";
+    }, null);
+    fillEllipse(g.cx + g.rx * 0.34, g.cy + g.ry * 0.2, g.rx * 0.48, g.ry * 0.5, function () {
+      return "hsla(" + Math.floor((t * 30 + 130) % 360) + ", 80%, 62%, .24)";
+    }, null);
+    for (i = 0; i < 34; i++) {
+      fx = ((i * 37) % 100) / 100 * 2 - 1;
+      fy = ((i * 53) % 100) / 100 * 2 - 1;
+      px(g.cx + fx * g.rx * 0.94,
+         g.cy + fy * g.ry * 0.8 * Math.sqrt(Math.max(0, 1 - fx * fx)) + Math.sin(t * 2 + i * 1.3) * 1.1,
+         1.9, 1.3, "hsl(" + Math.floor((i * 47 + t * 45) % 360) + ", 75%, 62%)");
+    }
+    ctx.restore();
+  }
+  /* 壊れた船：画面上部に浮かぶタンカー。船体に亀裂が入って
+     油が漏れ、甲板では小さく火が上がって煙が出ている。
+     ox,oy は船のずれ。漏れ具合・傾きは hz の状態で決まる。
+     船は画面の最上部に寄せて描く（甲板より上は画面の外へ切れる）。
+     油膜も船と同じ高さ（船底の位置）に上げてあるので、
+     漏れる油の流れは短くして油膜まで繋ぐ。 */
+  function drawBrokenShip(ox, oy, t, hz) {
+    oy -= 19;   // 船をもっと上部に表示する（船体の上端が画面の最上部）
+    var leak = hz.mode === "lunge" ? Math.min(1.6, 1 + hz.progress * 0.5)
+             : hz.mode === "leave" ? Math.max(0, 1 - hz.progress * 2.2)
+             : hz.alpha;
+    var fire = hz.mode === "leave" ? Math.max(0, 1 - hz.progress * 1.8) : 1;
+    var tilt = -0.035 + Math.sin(t * 0.9) * 0.008;
+    if (hz.mode === "lunge") tilt -= Math.min(0.09, hz.progress * 0.05);
+    var HULL = "#5b7183", HULL_D = "#2c3e4c", RED = "#b0453a", RUST = "rgba(138,90,59,.85)";
+    ctx.save();
+    ctx.translate(ox, oy);
+    ctx.translate(185, 32);
+    ctx.rotate(tilt);
+    ctx.translate(-185, -32);
+    // 煙（亀裂の上の火元から上がる）
+    if (fire > 0.03) {
+      for (var si = 0; si < 4; si++) {
+        var sp = (t * 0.28 + si * 0.25) % 1;
+        ctx.save();
+        ctx.globalAlpha = fire * 0.5 * (1 - sp);
+        fillEllipse(170 + sp * 18 + Math.sin(t + si * 2) * 2, 12 - sp * 30,
+                    4 + sp * 7, 3.4 + sp * 5.4, function () { return "#46505a"; }, null);
+        ctx.restore();
+      }
+    }
+    // 甲板のコンテナ（1つは崩れて傾いている）
+    px(134, 0, 32, 13, "#2e8b7a");
+    for (var rx2 = 139; rx2 < 164; rx2 += 6) px(rx2, 0, 1.8, 13, "#1f635e");
+    px(134, 0, 32, 2, "#37a37f");
+    ctx.save();
+    ctx.translate(182, 8); ctx.rotate(0.16);
+    px(-13, -5, 26, 10, "#d97b3f");
+    for (var rx3 = -8; rx3 < 12; rx3 += 6) px(rx3, -5, 1.8, 10, "#a85a2a");
+    px(-13, -5, 26, 1.8, "#f09a5c");
+    ctx.restore();
+    // 船橋と煙突（上は画面の外へ切れる）
+    px(208, -2, 34, 18, "#e8e2d4");
+    px(208, -2, 34, 2.6, "#b9b0a0");
+    [212, 220, 228].forEach(function (wx) { px(wx, 4, 5, 5, "#33424f"); });
+    px(212, 11, 26, 2, "#b9b0a0");
+    px(240, -8, 13, 16, "#33424f");
+    px(240, -2, 13, 4, RED);
+    // 折れたマスト（先がぶら下がっている）
+    for (var mi = 0; mi <= 6; mi++) px(204 - mi * 1.3, 16 - mi * 3, 2.6, 3.4, "#5d6b72");
+    for (var mj = 0; mj <= 3; mj++) px(196 - mj * 2.6, -2 + mj * 2.6, 2, 2.8, "#5d6b72");
+    // 船体（船首は左、船尾は右の外へ続く）
+    fillTri(130, 19, 130, 44, 102, 37, HULL, HULL_D);
+    px(130, 19, 126, 25, HULL);
+    px(126, 16, 130, 4, "#7d8f9c");              // 甲板
+    px(130, 23, 126, 3.4, "#d8dee2");            // 船体の白い帯
+    fillTri(130, 23, 130, 27, 116, 30, "#d8dee2", null);
+    px(130, 37, 126, 7, RED);                    // 船底の赤い塗装
+    fillTri(130, 37, 130, 44, 112, 41, RED, null);
+    px(124, 44, 132, 3, HULL_D);                 // キール
+    px(118, 27, 10, 4, "#e8e2d4");               // 船名板（無地）
+    // 舷窓（1つは割れて暗い）
+    [140, 154, 186, 200].forEach(function (wx, wi) {
+      fillEllipse(wx, 29, 2.6, 2.6, function () { return wi === 2 ? "#14161e" : "#ffe9a8"; }, HULL_D);
+    });
+    // 錆の筋と当て板
+    [146, 196, 224].forEach(function (wx) { px(wx, 24, 2.4, 12, RUST); });
+    px(146, 24, 16, 10, "rgba(20,30,40,.35)");
+    // 船体の亀裂（ギザギザに割れて中から油がにじむ）
+    var crack = [[168, 19], [163, 26], [170, 31], [164, 37], [169, 44]];
+    for (var ci = 0; ci < crack.length - 1; ci++) {
+      for (var cs = 0; cs <= 4; cs++) {
+        var cxx = crack[ci][0] + (crack[ci + 1][0] - crack[ci][0]) * cs / 4;
+        var cyy = crack[ci][1] + (crack[ci + 1][1] - crack[ci][1]) * cs / 4;
+        px(cxx - 1.8, cyy - 1.4, 3.6, 3, "#0d0f14");
+        if (cs % 2 === 0) px(cxx - 0.6, cyy - 0.4, 1.4, 1.4,
+          "hsl(" + Math.floor((t * 60 + ci * 80) % 360) + ", 85%, 66%)");
+      }
+    }
+    // 甲板の火（亀裂の上。成功時は消えていく）
+    if (fire > 0.03) {
+      ctx.save();
+      ctx.globalAlpha = fire;
+      var fl = Math.sin(t * 13) * 1.8;
+      fillTri(162, 16, 176, 16, 169, 4 + fl, "#e86a2e", null);
+      fillTri(165, 16, 173, 16, 169, 8 - fl, "#ffd166", null);
+      ctx.restore();
+    }
+    ctx.restore();
+    // 漏れる油（亀裂の下から、船と同じ高さに上げた油膜へ流れ落ち、
+    // 水中へ滴る）
+    if (leak > 0.03) {
+      var lw = 3 + 4 * Math.min(1, leak);
+      for (var ly = 40; ly < 49; ly += 3) {
+        px(168 + ox - lw / 2 + Math.sin(t * 7 + ly) * 1.2, ly + oy, lw, 3.4, "#14161e");
+      }
+      ctx.save();
+      for (var di = 0; di < 10; di++) {
+        var dp = (t * 0.55 + di / 10) % 1;
+        ctx.globalAlpha = (1 - dp) * Math.min(1, leak) * 0.9;
+        var dxx = 168 + ox + Math.sin(di * 2.7) * 7 * (0.5 + dp);
+        var dyy = 49 + oy + dp * (30 + 26 * Math.min(1, leak));
+        px(dxx, dyy, 2.6, 3.6, "#14161e");
+        px(dxx + 0.5, dyy + 0.6, 1, 1.2,
+           "hsl(" + Math.floor((di * 71 + t * 80) % 360) + ", 85%, 68%)");
+      }
+      ctx.restore();
+    }
+  }
+  /* 油にまみれたマンボウの上塗り。oiled が上がるほど真っ黒になり、
+     体から油が滴る。死んだ目の×だけは白く残して見せる。 */
+  function drawOilCoating(mbX, mbY, s, t, eyeRefScale) {
+    var amount = state.manbou.oiled;
+    if (amount <= 0.01) return;
+    var DARK = "rgba(13,15,20,.94)";
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, Math.min(1, amount * state.manbou.alpha)) * MANBOU_ALPHA;
+    ctx.translate(mbX, mbY);
+    ctx.scale(s, s);
+    if (state.manbou.spin) ctx.rotate(state.manbou.spin);
+    var flap = Math.sin(t * 7) * 3.2;
+    fillTri(6, -17, 23, -37 + flap * .6, 25, -12, DARK, DARK);
+    fillTri(6, 17, 23, 37 - flap * .6, 25, 12, DARK, DARK);
+    for (var i = 0; i < 7; i++) px(23, -15 + i * 5, 4 + (i % 2), 4, DARK);
+    fillEllipse(0, 0, 26, 24, function () { return DARK; }, DARK);
+    fillEllipse(3, 8 + flap * .55, 7.5, 4.2, function () { return DARK; }, DARK);
+    // 体から滴る油
+    [-16, -6, 4, 14].forEach(function (dx, di) {
+      var len = (6 + (di % 3) * 4) * amount;
+      px(dx, 20, 3, len, DARK);
+      fillEllipse(dx + 1.5, 21 + len, 2, 2.4, function () { return DARK; }, null);
+    });
+    // 油の虹色の照り
+    for (i = 0; i < 18; i++) {
+      var fx = ((i * 43) % 100) / 100 * 2 - 1;
+      var fy = ((i * 61) % 100) / 100 * 2 - 1;
+      px(fx * 22, fy * 19 * Math.sqrt(Math.max(0, 1 - fx * fx)), 1.9, 1.5,
+         "hsl(" + Math.floor((i * 59 + t * 50) % 360) + ", 85%, 66%)");
+    }
+    if (state.manbou.dead) {
+      // 本体の死んだ目と同じく、1倍未満では目だけ1倍相当の大きさに保つ
+      var eyeRef = eyeRefScale || s;
+      var eyeScale = (eyeRef > 0 && eyeRef < 1) ? 1 / eyeRef : 1;
+      var eyeHalf = 3 * eyeScale;
+      ctx.strokeStyle = "#d8e2e6"; ctx.lineWidth = 1.6 * eyeScale;
+      ctx.beginPath();
+      ctx.moveTo(-16 - eyeHalf, -6 - eyeHalf); ctx.lineTo(-16 + eyeHalf, -6 + eyeHalf);
+      ctx.moveTo(-16 + eyeHalf, -6 - eyeHalf); ctx.lineTo(-16 - eyeHalf, -6 + eyeHalf);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  /* --- 海底洞窟：左右に岩壁と洞窟の入口が現れる。左の入口からは
+         明るい出口の光が漏れ、右の入口は真っ暗で奥に目が光る。
+         hz.alpha が岩壁の現れ具合、hz.x が岩壁の開き具合
+         （登場時は外側にずれている）。
+         成功時（leave）は左の明るい出口へ泳いで光に消え、
+         失敗時（lunge）は右の暗い洞窟へ泳いで暗闇に消える。 --- */
+  function drawCave(t, hz, layer) {
+    var a = Math.max(0, Math.min(1, hz.alpha));
+    if (a <= 0) return;
+    var slide = hz.x;
+    var openL = 28 - slide, openR = 212 + slide, openY = 94;
+    if (layer === "front") {
+      // 入口のアーチ（岩の縁）はマンボウより前に来ないよう
+      // back 側（マンボウの後ろ）で描く。手前に重ねるのは
+      // 成功時の光／失敗時の暗闇と、右の洞窟の奥の目だけ。
+      if (hz.mode === "leave") {
+        // 出口の光が画面いっぱいに広がっていく
+        var glow = Math.min(0.5, hz.progress * 0.3);
+        if (glow > 0.01) {
+          ctx.fillStyle = "rgba(255,236,180," + glow.toFixed(3) + ")";
+          ctx.fillRect(-6, -6, W + 12, H + 12);
+          ctx.save();
+          ctx.globalAlpha = Math.min(0.85, hz.progress * 0.55);
+          fillEllipse(openL, openY, 26, 38, function () { return "#fff3cf"; }, null);
+          ctx.restore();
+        }
+      } else if (hz.mode === "lunge") {
+        // 暗闇が画面を閉ざしていく
+        var dark = Math.min(0.68, hz.progress * 0.36);
+        if (dark > 0.01) {
+          ctx.fillStyle = "rgba(2,6,14," + dark.toFixed(3) + ")";
+          ctx.fillRect(-6, -6, W + 12, H + 12);
+        }
+      }
+      // 右の暗い洞窟の奥で光る目（失敗時は近づいてきて大きくなる）
+      if (Math.sin(t * 1.3) > -0.85) {
+        var eyeS = 2.4 + (hz.mode === "lunge" ? Math.min(1.8, hz.progress * 0.9) : 0);
+        ctx.save();
+        ctx.globalAlpha = a;
+        px(openR - 6, openY - 7, eyeS, eyeS, "#ffe9a8");
+        px(openR + 3, openY - 7, eyeS, eyeS, "#ffe9a8");
+        ctx.restore();
+      }
+      return;
+    }
+    ctx.save();
+    ctx.globalAlpha = a;
+    // 左右の岩壁（内側の縁がギザギザ）
+    for (var y = -6; y < H + 6; y += 6) {
+      var edge = 44 + Math.sin(y * 0.11) * 5 + ((y * 37) % 7);
+      var shade = ((y / 6) % 3 === 0) ? "#2c4453" : "#243a47";
+      px(-6 - slide, y, edge + 6, 6.5, shade);
+      px(edge - slide - 2.5, y, 2.5, 6.5, "#415d6e");
+      px(W - edge + slide, y, edge + 6, 6.5, shade);
+      px(W - edge + slide, y, 2.5, 6.5, "#415d6e");
+    }
+    // 天井の岩と鍾乳石
+    px(-6, -6, W + 12, 12, "#243a47");
+    [[58, 22], [88, 15], [120, 26], [152, 16], [182, 21]].forEach(function (s) {
+      fillTri(s[0] - 6, 4, s[0] + 6, 4, s[0], 4 + s[1], "#2c4453", "#16262f");
+    });
+    // 床の岩と石筍
+    fillEllipse(70, 192, 42, 12, function () { return "#2c4453"; }, "#16262f");
+    fillEllipse(172, 194, 46, 12, function () { return "#243a47"; }, "#16262f");
+    [[76, 18], [118, 13], [164, 20]].forEach(function (s) {
+      fillTri(s[0] - 6, 198, s[0] + 6, 198, s[0], 198 - s[1], "#2c4453", "#16262f");
+    });
+    // 左の入口（明るい出口の光）
+    fillEllipse(openL, openY, 20, 31, function () { return "#16262f"; }, null);
+    fillEllipse(openL, openY, 17, 28, function () { return "#c98f3d"; }, null);
+    fillEllipse(openL - 2, openY, 13.5, 23, function () { return "#ffd166"; }, null);
+    fillEllipse(openL - 4, openY, 9.5, 17, function () { return "#fff3cf"; }, null);
+    // 出口から漏れる光の筋
+    ctx.save();
+    ctx.globalAlpha = a * 0.15;
+    fillTri(openL + 10, openY - 24, openL + 10, openY + 24, 104, openY, "#ffe9a8", null);
+    fillTri(openL + 10, openY - 12, openL + 10, openY + 12, 128, openY - 6, "#fff3cf", null);
+    ctx.restore();
+    // 右の入口（真っ暗な行き止まり）
+    fillEllipse(openR, openY, 20, 31, function () { return "#16262f"; }, null);
+    fillEllipse(openR, openY, 17, 28, function () { return "#02070d"; }, null);
+    fillEllipse(openR + 4, openY, 11, 20, function () { return "#000306"; }, null);
+    // 入口のアーチ（岩の縁）。マンボウより前に来ないよう、
+    // back 側＝マンボウの後ろで描く
+    [openL, openR].forEach(function (cx) {
+      for (var i = 0; i < 22; i++) {
+        var ang = i / 22 * 6.283;
+        var rx = cx + Math.cos(ang) * 19.5, ry = openY + Math.sin(ang) * 30.5;
+        px(rx - 2.4, ry - 2.4, 4.8, 4.8, i % 2 ? "#33495a" : "#243a47");
+        px(rx - 2.4, ry - 2.4, 2.2, 2.2, "#415d6e");
+      }
+    });
+    // 岩壁の水晶（青と紫に光る）
+    [[38, 150, "#7dd8f2"], [30, 44, "#c9a8ff"], [202, 152, "#7dd8f2"], [210, 42, "#c9a8ff"],
+     [96, 186, "#7dd8f2"], [146, 188, "#c9a8ff"]].forEach(function (c, ci) {
+      var cx2 = c[0] + (c[0] < 120 ? -slide : slide);
+      fillTri(cx2 - 3.4, c[1] + 6, cx2 + 3.4, c[1] + 6, cx2, c[1] - 7, c[2], "#173a4d");
+      if (Math.sin(t * 2.6 + ci * 1.9) > 0.55) px(cx2 - 1, c[1] - 10, 2, 2, "#ffffff");
+    });
+    ctx.restore();
+    // どちらへ行くか迷う「？」
+    if (hz.mode === "in" || hz.mode === "chase") {
+      drawQuestion(102, 34 + Math.sin(t * 2) * 3, 2.1, "#ffe9a8", a * 0.95);
+      drawQuestion(132, 48 + Math.sin(t * 1.7 + 1.6) * 2.6, 1.5, "#ffd166", a * 0.85);
+    }
+  }
+
+  /* --- 冷水塊：右から青白い冷たい海水が流れ込んでくる。
+         hz.x が冷水の左端（境目）、hz.alpha が濃さ。
+         layer "back" はマンボウの後ろの冷水、
+         "front" は薄い冷気・画面端の霜・白い息・凍りついた氷。
+         成功時（leave）は冷水が右へ退いて暖かい光が戻り、
+         失敗時（lunge）は画面いっぱいに広がってマンボウが凍りつく。 --- */
+  function coldEdgeX(hz, y, t) {
+    return hz.x + Math.sin(y * 0.07 - t * 1.9) * 7 + Math.sin(y * 0.023 + t) * 5;
+  }
+  function drawColdWater(t, hz, layer, mbX, mbY, mbScale) {
+    var a = Math.max(0, Math.min(1, hz.alpha));
+    if (a <= 0) return;
+    var y, edge, i;
+    if (layer === "front") {
+      // マンボウの上に薄く重なる冷気
+      for (y = -6; y < H + 6; y += 8) {
+        edge = coldEdgeX(hz, y, t);
+        ctx.fillStyle = "rgba(210,238,252," + (a * 0.16).toFixed(3) + ")";
+        ctx.fillRect(edge, y, W + 6 - edge, 8);
+      }
+      // 画面の端から忍び寄る霜（失敗時はどんどん厚くなる）
+      var frost = a * (hz.mode === "lunge" ? Math.min(1, 0.45 + hz.progress * 0.45) : 0.55);
+      ctx.save();
+      ctx.globalAlpha = frost * 0.75;
+      for (i = 0; i < 16; i++) {
+        var fx = i * 16 - 4, tooth = 7 + ((i * 29) % 13);
+        fillTri(fx, -4, fx + 16, -4, fx + 8, tooth, "#eaf7fd", null);
+        fillTri(fx, H + 4, fx + 16, H + 4, fx + 8, H - tooth, "#eaf7fd", null);
+      }
+      for (i = 0; i < 12; i++) {
+        var fy = i * 17 - 4, tooth2 = 6 + ((i * 23) % 11);
+        fillTri(-4, fy, -4, fy + 17, tooth2, fy + 8, "#eaf7fd", null);
+        fillTri(W + 4, fy, W + 4, fy + 17, W - tooth2, fy + 8, "#eaf7fd", null);
+      }
+      ctx.restore();
+      // 白い息（寒さで震えている間）
+      if (hz.mode === "in" || hz.mode === "chase") {
+        for (i = 0; i < 2; i++) {
+          var cyc = (t * 0.85 + i * 0.5) % 1;
+          ctx.save();
+          ctx.globalAlpha = (1 - cyc) * 0.5 * a;
+          fillEllipse(mbX - 27 * mbScale - cyc * 15, mbY + 1 - cyc * 7,
+                      2 + cyc * 4.5, 1.6 + cyc * 3.4, function () { return "#ffffff"; }, null);
+          ctx.restore();
+        }
+      }
+      // 失敗時：マンボウを包む氷の塊
+      if (hz.mode === "lunge") {
+        var amt = Math.max(0, Math.min(1, (hz.progress - 0.35) / 1.1));
+        if (amt > 0.02) {
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, Math.min(1, amt * state.manbou.alpha));
+          ctx.translate(mbX, mbY);
+          ctx.scale(mbScale, mbScale);
+          if (state.manbou.spin) ctx.rotate(state.manbou.spin);
+          // 体の霜
+          fillEllipse(0, 0, 26, 24, function () { return "rgba(220,242,252,.4)"; }, null);
+          // 氷の塊（半透明の四角＋縁＋ひび＋つらら）
+          px(-31, -29, 62, 58, "rgba(190,230,250,.34)");
+          px(-31, -29, 62, 3, "#dff3fc"); px(-31, 26, 62, 3, "#bfe6f7");
+          px(-31, -29, 3, 58, "#dff3fc"); px(28, -29, 3, 58, "#bfe6f7");
+          px(-24, -22, 16, 3, "rgba(255,255,255,.65)");
+          px(-24, -22, 3, 12, "rgba(255,255,255,.5)");
+          [[-18, -26], [-11, -14], [-16, -2], [-8, 10], [-13, 22]].forEach(function (p) {
+            px(p[0], p[1], 2, 7, "rgba(255,255,255,.75)");
+          });
+          [[16, -24], [9, -12], [15, 0], [8, 12]].forEach(function (p) {
+            px(p[0], p[1], 2, 7, "rgba(255,255,255,.6)");
+          });
+          [-22, -8, 6, 20].forEach(function (ix) {
+            fillTri(ix - 3, 29, ix + 3, 29, ix, 29 + 7 * amt, "#dff3fc", null);
+          });
+          ctx.restore();
+        }
+      }
+      // 成功時：暖かい光が戻ってくる
+      if (hz.mode === "leave") {
+        var warm = Math.min(0.22, hz.progress * 0.16);
+        if (warm > 0.01) {
+          ctx.fillStyle = "rgba(255,214,120," + warm.toFixed(3) + ")";
+          ctx.fillRect(-6, -6, W + 12, H + 12);
+        }
+      }
+      return;
+    }
+    // 冷たい海水（境目から右ほど白っぽくなる3層）
+    for (y = -6; y < H + 6; y += 8) {
+      edge = coldEdgeX(hz, y, t);
+      ctx.fillStyle = "rgba(168,216,242," + (a * 0.36).toFixed(3) + ")";
+      ctx.fillRect(edge, y, W + 6 - edge, 8);
+      ctx.fillStyle = "rgba(196,232,250," + (a * 0.32).toFixed(3) + ")";
+      ctx.fillRect(edge + 44, y, W + 6 - edge - 44, 8);
+      ctx.fillStyle = "rgba(226,244,253," + (a * 0.32).toFixed(3) + ")";
+      ctx.fillRect(edge + 94, y, W + 6 - edge - 94, 8);
+      ctx.globalAlpha = a * 0.9;
+      px(edge - 1.5, y + ((y * 7) % 5), 3, 3, "#ffffff");
+      ctx.globalAlpha = 1;
+    }
+    ctx.save();
+    ctx.globalAlpha = a;
+    // 冷気の霧
+    [[60, 46, 38, 15], [116, 92, 44, 18], [74, 148, 40, 16]].forEach(function (c, ci) {
+      var cx = hz.x + c[0] + Math.sin(t * 0.6 + ci * 1.9) * 4;
+      if (cx + c[2] < 0 || cx - c[2] > W) return;
+      fillEllipse(cx, c[1], c[2], c[3], function () { return "rgba(234,247,253,.3)"; }, null);
+    });
+    // 漂う氷の粒と雪みたいな粒
+    for (i = 0; i < 64; i++) {
+      var dx = hz.x + 6 + ((i * 53) % 172) + Math.sin(t * 0.9 + i * 1.3) * 3;
+      var dy = ((i * 37) + t * (9 + (i % 4) * 4)) % 196;
+      if (dx < coldEdgeX(hz, dy, t) + 2 || dx > W) continue;
+      if (i % 5 === 0) {
+        px(dx - 2.6, dy - 0.9, 5.2, 1.8, "#ffffff");
+        px(dx - 0.9, dy - 2.6, 1.8, 5.2, "#dff3fc");
+      } else {
+        var sz = 1.7 + (i % 3) * 0.8;
+        px(dx, dy, sz, sz, i % 3 === 0 ? "#ffffff" : (i % 3 === 1 ? "#cdeffb" : "#9fd8f2"));
+      }
+    }
+    // 浮かぶ氷のかけら
+    [[70, 34], [128, 66], [92, 128], [142, 158]].forEach(function (c, ci) {
+      var ix = hz.x + c[0] + Math.sin(t * 0.8 + ci * 2.2) * 3;
+      var iy = c[1] + Math.sin(t * 1.1 + ci * 1.7) * 2.4;
+      if (ix < 6 || ix > W - 6) return;
+      fillTri(ix - 7, iy + 3, ix + 7, iy + 3, ix + 1, iy - 6, "#dff3fc", "#9fd8f2");
+      px(ix - 4, iy + 3, 8, 2.4, "#bfe6f7");
+    });
+    ctx.restore();
+  }
+
+  /* --- 落雷：水面の上に雷雲が来て、雨と稲妻が海に落ちる。
+         hz.alpha が嵐の強さ、hz.x が雷雲の横ずれ
+         （登場時は左から、成功時は右へ去っていく）。
+         発生時はマンボウの左右に稲妻が落ち、
+         成功時（leave）は雷雲が去って晴れ間と虹が出て、
+         失敗時（lunge）は稲妻がマンボウに直撃して感電する。 --- */
+  function drawBolt(x0, y0, x1, y1, t, seed, big) {
+    var seg = 9, pts = [], i;
+    var frame = Math.floor(t * 18);
+    for (i = 0; i <= seg; i++) {
+      var p = i / seg;
+      var jit = (Math.sin(seed * 7.3 + i * 2.39 + frame * 1.71) * (big ? 11 : 8) +
+                 Math.sin(seed * 3.1 + i * 5.3 + frame * 2.7) * (big ? 3.5 : 2.5)) *
+                Math.sin(Math.PI * p);
+      pts.push([x0 + (x1 - x0) * p + jit, y0 + (y1 - y0) * p]);
+    }
+    // 外側のぼんやりした光 → 黄色い本体 → 白い芯の順に太く重ねる
+    (big ? [[17, "rgba(255,190,64,.20)"], [11, "rgba(255,209,102,.42)"],
+            [6.8, "#ffd166"], [3.6, "#fff7d6"]]
+         : [[10, "rgba(255,190,64,.20)"], [6.8, "rgba(255,209,102,.42)"],
+            [4.4, "#ffd166"], [2.5, "#fff7d6"]]).forEach(function (pass) {
+      for (i = 0; i < seg; i++) {
+        for (var s = 0; s <= 6; s++) {
+          var q = s / 6;
+          px(pts[i][0] + (pts[i + 1][0] - pts[i][0]) * q - pass[0] / 2,
+             pts[i][1] + (pts[i + 1][1] - pts[i][1]) * q - pass[0] / 2,
+             pass[0], pass[0], pass[1]);
+        }
+      }
+    });
+    // 枝分かれした稲妻（左右交互に伸び、途中でさらに小さく分かれる）
+    var boltLen = Math.sqrt((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0));
+    var branchFrom = big ? [1, 3, 4, 6, 2] : [1, 3, 5, 2];
+    branchFrom.forEach(function (from, b) {
+      var dir = (b % 2 ? -1 : 1) * (seed % 2 ? 1 : -1);
+      var bx = pts[from][0], by = pts[from][1];
+      for (var j = 1; j <= 5; j++) {
+        var nx = bx + dir * j * (big ? 6.4 : 4.6) +
+                 Math.sin(seed * 5.7 + b * 3.3 + j * 2.1 + frame * 1.9) * 2;
+        var ny = by + j * boltLen * 0.075;
+        var size = (big ? 4.6 : 3.3) * (1 - j / 7.5);
+        px(nx - (size + 2.6) / 2, ny - (size + 2.6) / 2, size + 2.6, size + 2.6,
+           "rgba(255,209,102,.35)");
+        px(nx - size / 2, ny - size / 2, size, size, j <= 2 ? "#fff7d6" : "#ffe9a8");
+        if (j === 3) {
+          // 枝の途中からさらに分かれる小枝
+          for (var k = 1; k <= 3; k++) {
+            var sub = size * (1 - k / 5);
+            px(nx + dir * k * 3.6 - sub / 2, ny + k * boltLen * 0.045 - sub / 2,
+               sub, sub, "#ffe9a8");
+          }
+        }
+      }
+    });
+    // 落ちた場所のまぶしい光
+    fillEllipse(x1, y1, big ? 16 : 12, big ? 6.5 : 5,
+                function () { return "rgba(255,233,168,.55)"; }, null);
+    fillEllipse(x1, y1, big ? 8 : 6, big ? 3.4 : 2.6,
+                function () { return "rgba(255,250,224,.85)"; }, null);
+  }
+  function drawThunder(t, hz, layer, mbX, mbY, mbScale) {
+    var a = Math.max(0, Math.min(1, hz.alpha));
+    var i, x;
+    if (layer === "back") {
+      // 嵐で暗くなる海と、水面のうねり
+      if (a > 0.01) {
+        ctx.fillStyle = "rgba(8,14,36," + (a * 0.3).toFixed(3) + ")";
+        ctx.fillRect(-6, -6, W + 12, H + 12);
+        ctx.save();
+        ctx.globalAlpha = a * 0.55;
+        for (x = -4; x < W + 4; x += 6) {
+          px(x, 37 + Math.sin(x * 0.09 + t * 3.2) * 1.8, 5, 2, "#bee1f5");
+        }
+        ctx.restore();
+      }
+      // 成功時：晴れ間の光と小さな虹
+      if (hz.mode === "leave" && a < 0.95) {
+        var clear = 1 - a;
+        ctx.fillStyle = "rgba(255,224,150," + (clear * 0.2).toFixed(3) + ")";
+        ctx.fillRect(-6, -6, W + 12, 62);
+        ctx.save();
+        ctx.globalAlpha = clear * 0.8;
+        ["#ff8a8a", "#ffb35c", "#ffe08a", "#8fe3a8", "#7dd8f2"].forEach(function (c, ci) {
+          var r = 40 - ci * 3.4;
+          for (var ang = Math.PI; ang <= Math.PI * 2; ang += 0.09) {
+            px(56 + Math.cos(ang) * r - 1.6, 42 + Math.sin(ang) * r * 0.72 - 1.6, 3.2, 3.2, c);
+          }
+        });
+        ctx.restore();
+      }
+      return;
+    }
+    // 稲妻（発生時は左右に、失敗時はマンボウに直撃）
+    if (hz.mode === "in" || hz.mode === "chase") {
+      var cyc = t % 1.7, idx = Math.floor(t / 1.7);
+      if (cyc < 0.24 && a > 0.25) {
+        var flash = (0.24 - cyc) / 0.24;
+        ctx.fillStyle = "rgba(240,246,255," + (flash * 0.6 * a).toFixed(3) + ")";
+        ctx.fillRect(-6, -6, W + 12, H + 12);
+        var strikeX = (idx % 2 ? 178 : 52) + Math.sin(idx * 12.9) * 13 + hz.x;
+        // 水面を突き抜けて海の中まで届く大きな稲妻
+        drawBolt(strikeX, 12, strikeX - 6, 64, t, idx + 1, false);
+        // 水面と海の中に広がる電気の筋
+        ctx.save();
+        ctx.globalAlpha = flash * a;
+        for (i = 0; i < 13; i++) {
+          px(strikeX - 6 - i * 6, 43 + Math.sin(i * 2.1 + t * 20) * 2.4, 5.5, 2.6, "#ffe9a8");
+          px(strikeX + 2 + i * 6, 43 + Math.cos(i * 1.8 + t * 20) * 2.4, 5.5, 2.6, "#ffe9a8");
+          if (i < 9) {
+            px(strikeX - 8 - i * 6.5, 55 + Math.cos(i * 1.7 + t * 17) * 2.6, 4.5, 2.2, "#ffd166");
+            px(strikeX + 1 + i * 6.5, 55 + Math.sin(i * 2.3 + t * 17) * 2.6, 4.5, 2.2, "#ffd166");
+          }
+        }
+        fillEllipse(strikeX - 2, 42, 24, 5.5, function () { return "rgba(255,233,168,.8)"; }, null);
+        fillEllipse(strikeX - 2, 42, 13, 3, function () { return "rgba(255,250,224,.9)"; }, null);
+        ctx.restore();
+      }
+    } else if (hz.mode === "lunge") {
+      var p = hz.progress;
+      if (p > 0.3 && p < 0.9) {
+        var f2 = 1 - (p - 0.3) / 0.6;
+        ctx.fillStyle = "rgba(240,246,255," + (f2 * 0.72).toFixed(3) + ")";
+        ctx.fillRect(-6, -6, W + 12, H + 12);
+        // 雷雲からマンボウの体まで届く、ひと回り大きな直撃の稲妻
+        drawBolt(mbX + 10, 8, mbX - 8, mbY - 10 * mbScale, t, 7, true);
+      }
+      // 感電してバチバチする電気の筋
+      if (p > 0.3 && p < 1.8) {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, 1 - (p - 0.3) / 1.5);
+        for (i = 0; i < 14; i++) {
+          var ang2 = i / 14 * 6.283 + t * 9;
+          var r1 = 30 * mbScale, r2 = (54 + Math.sin(t * 26 + i * 2.4) * 9) * mbScale;
+          for (var s2 = 0; s2 <= 4; s2++) {
+            var rr = r1 + (r2 - r1) * s2 / 4;
+            px(mbX + Math.cos(ang2 + s2 * 0.16) * rr - 1.8,
+               mbY + Math.sin(ang2 + s2 * 0.16) * rr * 0.82 - 1.8,
+               3.6, 3.6, s2 % 2 ? "#ffd166" : "#fff7d6");
+          }
+        }
+        ctx.restore();
+      }
+    }
+    if (a <= 0.01) return;
+    // 雨（水面まで）
+    ctx.save();
+    ctx.globalAlpha = a * 0.8;
+    for (i = 0; i < 46; i++) {
+      var rx = ((i * 53) % 252) - 6 + hz.x * 0.85;
+      var ry = ((i * 37) + t * (150 + (i % 5) * 24)) % 46 - 8;
+      px(rx + ry * 0.18, ry, 1.8, 5.5, "rgba(174,216,240,.8)");
+      if (ry > 33) px(rx + 7, 40 + (i % 3), 3.4, 1.6, "rgba(220,245,255,.85)");
+    }
+    ctx.restore();
+    // 雷雲（もくもくした暗い雲。失敗時はマンボウの上が一番暗い）
+    ctx.save();
+    ctx.globalAlpha = a;
+    for (i = 0; i < 9; i++) {
+      var cx = -18 + i * 34 + hz.x + Math.sin(t * 0.7 + i * 1.8) * 2;
+      var cy = 9 + ((i * 29) % 8);
+      fillEllipse(cx, cy, 30, 15, function () { return i % 2 ? "#3a415c" : "#2e3448"; }, null);
+      fillEllipse(cx + 8, cy + 9, 22, 10, function () { return "#232838"; }, null);
+      fillEllipse(cx - 9, cy - 5, 15, 7, function () { return "#4a5270"; }, null);
+    }
+    if (hz.mode === "lunge") {
+      fillEllipse(mbX, 16, 42, 17, function () { return "#1b2030"; }, null);
+      fillEllipse(mbX - 14, 8, 20, 8, function () { return "#2e3448"; }, null);
+    }
+    ctx.restore();
+  }
+
+  /* --- 巨大イカ：本体は見せず、画面の右端から伸びてくる
+         巨大な触手1本だけで表現する。hz.alpha が触手の伸び具合
+         （0〜1）。発生時（in→chase）はまだ巻き付かず、
+         マンボウの右側でうねって待機する。成功時（leave）は
+         掴みかかろうとするが振りほどかれて右端へ引っ込み、
+         失敗時（lunge）はマンボウの体に横向きに巻き付いて
+         （体の前を横に渡って左端で折り返し、もう一度横に
+         渡る、隙間なく重なる2重の帯になる）締め付け、
+         そのまま画面外へ引きずり込む。
+         layer "back" は右端の本体の影、"front" は触手本体。 --- */
+  function drawSquid(t, hz, layer, mbX, mbY, mbScale) {
+    if (layer === "back") {
+      // 画面の右外にいる巨大な本体の影（右端だけが暗くなる）
+      var a = Math.max(0, Math.min(1, hz.alpha));
+      if (a > 0.01) {
+        for (var i = 0; i < 5; i++) {
+          ctx.fillStyle = "rgba(43,24,66," + (a * (0.3 - i * 0.055)).toFixed(3) + ")";
+          ctx.fillRect(W - 10 - i * 13, -6, 14, H + 12);
+        }
+      }
+      return;
+    }
+    // 付け根は右端の外。失敗時は引きずる向き（右下）へ寄っていく
+    var ox = 264;
+    var oy = hz.mode === "lunge" ? 100 + Math.min(1, hz.progress) * 34 : 100;
+    var rx = 27.5 * mbScale + 4, ry = 25.5 * mbScale + 4;
+    // 待機位置：マンボウの右側でうねる先端（まだ触れていない）
+    var waitX = mbX + rx + 40 + Math.sin(t * 1.7) * 6;
+    var waitY = mbY - 16 + Math.sin(t * 2.3) * 18;
+    // 横向きの巻き付き：体の中心付近を横に渡る2本の帯が、
+    // 隙間なくぴったり重なる間隔で並ぶ（左端で折り返す）。
+    // 間隔は触手の太さ（巻き付き部分で約9〜14）に合わせた
+    // 固定の13なので、マンボウの段階が変わっても帯と帯の
+    // 間に体の見える隙間は開かず、触手の輪郭の線だけが
+    // 残って2重に巻き付いているように見える。巻き付き
+    // 始めは1本目の帯の右端＝マンボウの右側、体の中心より
+    // 少し上。
+    var bandMidY = mbY - ry * 0.07;
+    var bandY1 = bandMidY - 6.5;
+    var bandY2 = bandMidY + 6.5;
+    var grabX = mbX + rx;
+    var grabY = bandY1;
+    var tipX, tipY, wrapAmt = 0;
+    function ease(p) { p = Math.max(0, Math.min(1, p)); return p * p * (3 - 2 * p); }
+    if (hz.mode === "in") {
+      // 右端から伸びてきて、待機位置まで来る
+      var e = ease(hz.alpha);
+      tipX = ox + (waitX - ox) * e;
+      tipY = oy + (waitY - oy) * e;
+    } else if (hz.mode === "leave") {
+      if (hz.progress < 0.32) {
+        // 掴みかかろうと伸びるが、マンボウに逃げられる
+        var e1 = ease(hz.progress / 0.32);
+        tipX = waitX + (grabX - waitX) * e1;
+        tipY = waitY + (grabY - waitY) * e1;
+      } else {
+        // 振りほどかれて右端へ引っ込んでいく
+        var e2 = ease((hz.progress - 0.32) / 0.95);
+        tipX = grabX + (ox - grabX) * e2;
+        tipY = grabY + (oy - grabY) * e2;
+      }
+    } else if (hz.mode === "lunge") {
+      // 待機位置から伸びて巻き付き始める
+      var e3 = ease(hz.progress / 0.55);
+      tipX = waitX + (grabX - waitX) * e3;
+      tipY = waitY + (grabY - waitY) * e3;
+      wrapAmt = ease((hz.progress - 0.35) / 0.65);
+    } else {
+      // chase：右側でうねって待機
+      tipX = waitX; tipY = waitY;
+    }
+    // うねる曲線（3次ベジェ）の制御点。待機中はうねりを大きく
+    var dx = tipX - ox, dy = tipY - oy;
+    var len = Math.sqrt(dx * dx + dy * dy) || 1;
+    var pxn = -dy / len, pyn = dx / len;   // 進行方向と直角
+    var waveAmp = hz.mode === "chase" || hz.mode === "in" ? 21 : 12;
+    var wave = Math.sin(t * 2.6) * waveAmp;
+    var c1x = ox + dx * 0.3 + pxn * wave;
+    var c1y = oy + dy * 0.3 + pyn * wave;
+    var c2x = ox + dx * 0.68 - pxn * wave * 0.85;
+    var c2y = oy + dy * 0.68 - pyn * wave * 0.85;
+    // pts は [x, y, u]。u は付け根0→先端1の位置で、太さの
+    // テーパーに使う（巻き付きの途中でも太さが急に変わらない
+    // よう、全体の経路に対する位置で持つ）
+    var pts = [], i, p, q;
+    var SEG = 26;
+    for (i = 0; i <= SEG; i++) {
+      p = i / SEG; q = 1 - p;
+      pts.push([
+        q * q * q * ox + 3 * q * q * p * c1x + 3 * q * p * p * c2x + p * p * p * tipX,
+        q * q * q * oy + 3 * q * q * p * c1y + 3 * q * p * p * c2y + p * p * p * tipY,
+        p * 0.78
+      ]);
+    }
+    if (wrapAmt > 0) {
+      // 横向きに巻き付く経路全体を作って、wrapAmt の分だけ
+      // 先へ伸ばしていく：1本目の帯が右から左へ横に渡り、
+      // 左端で折り返して2本目の帯が左から右へ横に渡り、
+      // 先端は右下で内側へクルッと丸まる
+      var wrapPts = [], s, a;
+      // 帯の真ん中はどちらも同じだけ少し下へたわませる
+      // （逆向きにたわむと真ん中だけ間隔が開いてしまうため）
+      for (i = 1; i <= 13; i++) {           // 1本目の帯（右→左）
+        s = i / 13;
+        wrapPts.push([grabX + ((mbX - rx) - grabX) * s,
+                      bandY1 + Math.sin(Math.PI * s) * 1.5]);
+      }
+      for (i = 1; i <= 7; i++) {            // 左端の折り返し
+        a = -Math.PI / 2 - (i / 7) * Math.PI;
+        wrapPts.push([mbX - rx + Math.cos(a) * 10,
+                      (bandY1 + bandY2) / 2 +
+                        Math.sin(a) * (bandY2 - bandY1) / 2]);
+      }
+      for (i = 1; i <= 13; i++) {           // 2本目の帯（左→右）
+        s = i / 13;
+        wrapPts.push([(mbX - rx) + ((mbX + rx) - (mbX - rx)) * s,
+                      bandY2 + Math.sin(Math.PI * s) * 1.5]);
+      }
+      for (i = 1; i <= 6; i++) {            // 先端の丸まり
+        a = -Math.PI / 2 + (i / 6) * 4.0;
+        wrapPts.push([mbX + rx + Math.cos(a) * 9,
+                      bandY2 + 9 + Math.sin(a) * 9]);
+      }
+      var reveal = Math.max(1, Math.round(wrapAmt * wrapPts.length));
+      for (i = 0; i < reveal; i++) {
+        pts.push([wrapPts[i][0], wrapPts[i][1],
+                  0.78 + ((i + 1) / wrapPts.length) * 0.22]);
+      }
+    } else {
+      // 先端がクルッと丸まって、掴もうとする動きに見せる
+      var tang = Math.atan2(tipY - c2y, tipX - c2x);
+      var cxp = tipX, cyp = tipY;
+      for (i = 1; i <= 6; i++) {
+        tang -= 0.56;
+        var step = 6.2 - i * 0.6;
+        cxp += Math.cos(tang) * step;
+        cyp += Math.sin(tang) * step;
+        pts.push([cxp, cyp, 0.78 + (i / 6) * 0.22]);
+      }
+    }
+    var OUT = "#38204e";
+    // 輪郭 → 本体 → ハイライトの順に、付け根から先へ細く重ねる
+    // （付け根は太さ約30の巨大な触手）
+    for (var pass = 0; pass < 3; pass++) {
+      for (i = 0; i < pts.length; i++) {
+        var u = pts[i][2];                     // 0:付け根 → 1:先端
+        var w = 23 * Math.pow(1 - u, 0.75) + 6.5;
+        if (pass === 0) {
+          px(pts[i][0] - (w + 3) / 2, pts[i][1] - (w + 3) / 2, w + 3, w + 3, OUT);
+        } else if (pass === 1) {
+          var body = u < 0.45 ? "#7b4a9e" : (u < 0.8 ? "#8f5cb0" : "#a471c2");
+          px(pts[i][0] - w / 2, pts[i][1] - w / 2, w, w, body);
+        } else if (i % 3 === 0) {
+          var hw = Math.max(1.8, w * 0.26);
+          px(pts[i][0] - w * 0.22 - hw / 2, pts[i][1] - w * 0.24 - hw / 2, hw, hw, "#c9a3de");
+        }
+      }
+    }
+    // 吸盤（内側に並ぶ淡い丸）
+    for (i = 4; i < pts.length; i += 3) {
+      var u2 = pts[i][2];
+      var sw = Math.max(2.4, 8.5 * Math.pow(1 - u2, 0.7));
+      var towardX = mbX - pts[i][0], towardY = mbY - pts[i][1];
+      var tl = Math.sqrt(towardX * towardX + towardY * towardY) || 1;
+      var off = (23 * Math.pow(1 - u2, 0.75)) * 0.24;
+      px(pts[i][0] + towardX / tl * off - sw / 2,
+         pts[i][1] + towardY / tl * off - sw / 2, sw, sw, "#f2c9dd");
+    }
+  }
+
+  /* --- イルカの群れ：発生時は右側で待機し、成功時（leave）・
+         失敗時（lunge）にそこから左へ泳ぎ抜ける。
+         hz.x は待機位置からの移動量（0が待機、負で左へ進む）。
+         イルカ同士の間隔は広く取り（先頭から約50pxずつ後ろへ）、
+         待機中は先頭の1匹とその次の頭付近だけが見えて、
+         残りは画面右の外で待機する。泳ぎ抜ける時はその間隔の
+         まま順に通り過ぎていく（sp の差は小さいので順序は
+         入れ替わらない）。失敗時は先頭の1匹（wy=94）が
+         マンボウにぶつかる。 --- */
+  var DOLPHINS = [
+    // wx,wy: 待機位置（先頭から順に後ろへ） / size: 大きさ /
+    // front: 手前に描くか / sp: 泳ぐ速さの倍率
+    { wx: 196, wy: 94,  size: 1.02, front: false, phase: 3.8, sp: 1.0 },  // 先頭（ぶつかる1匹）
+    { wx: 246, wy: 46,  size: 0.9,  front: false, phase: 0.0, sp: 1.01 },
+    { wx: 296, wy: 138, size: 0.94, front: true,  phase: 2.7, sp: 0.99 },
+    { wx: 348, wy: 64,  size: 0.86, front: true,  phase: 5.2, sp: 1.02 },
+    { wx: 398, wy: 152, size: 0.92, front: false, phase: 0.9, sp: 0.98 },
+    { wx: 450, wy: 38,  size: 0.84, front: false, phase: 3.1, sp: 1.01 },
+    { wx: 500, wy: 118, size: 0.96, front: true,  phase: 4.4, sp: 0.99 },
+    { wx: 552, wy: 76,  size: 0.88, front: false, phase: 1.9, sp: 1.0 },
+    { wx: 602, wy: 146, size: 0.9,  front: true,  phase: 5.8, sp: 0.98 },
+    { wx: 654, wy: 54,  size: 0.85, front: false, phase: 1.4, sp: 1.01 }
+  ];
+  /* --- イルカ（左向き） local座標: 体中心(0,0) 全長約76。
+         泳ぐうねりは尾側だけ少し付ける。 --- */
+  function drawDolphin(cx, cy, s, t, phase) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(s, s);
+    ctx.rotate(Math.sin(t * 9 + phase) * 0.045);
+    var OUT = "#1d3f57", BACK = "#35709e", MID = "#86b8d4", BELLY = "#eef7fa";
+    function bendY(u) { return Math.sin(t * 9.5 + phase - u * 4.4) * 3.4 * u * u; }
+    // 尾ビレ（上下に分かれた三日月形）
+    var tailY = bendY(1);
+    fillTri(27, tailY - 1, 40, tailY - 11, 37, tailY + 1, BACK, OUT);
+    fillTri(27, tailY + 1, 40, tailY + 11, 37, tailY - 1, BACK, OUT);
+    // 背ビレ（後ろへ倒れた鎌形）
+    fillTri(-2, -10, 8, -19 + bendY(0.55), 14, -9, BACK, OUT);
+    // 体（頭=左が丸く、尾=右へ細る）
+    for (var x = -30; x <= 30; x++) {
+      var u = (x + 30) / 60;                       // 0:頭 → 1:尾
+      var half;
+      if (u < 0.4) {
+        var hu = (0.4 - u) / 0.4;
+        half = 11.5 * Math.sqrt(Math.max(0, 1 - hu * hu));
+      } else {
+        half = 11.5 * (1 - 0.78 * Math.pow((u - 0.4) / 0.6, 1.5));
+      }
+      half = Math.max(half, 0.8);
+      var yOff = bendY(u);
+      for (var y = -Math.ceil(half); y <= half; y++) {
+        var ny = half ? y / half : 0;
+        var c;
+        if (Math.abs(ny) > 0.86) c = OUT;
+        else if (ny > 0.34) c = BELLY;
+        else if (ny < -0.18) c = BACK;
+        else c = MID;
+        px(x, y + yOff, 1.15, 1.15, c);
+      }
+    }
+    // くちばし（細長く突き出る）
+    for (var bx = -44; bx <= -27; bx++) {
+      var bu = (bx + 44) / 17;
+      var bHalf = 1.1 + bu * 2.6;
+      for (var by = -Math.ceil(bHalf); by <= bHalf; by++) {
+        var bc = Math.abs(by) > bHalf - 0.9 ? OUT : (by > 0.4 ? BELLY : MID);
+        px(bx, by + 1.6, 1.15, 1.15, bc);
+      }
+    }
+    // 胸ビレ
+    fillTri(-17, 7, -4, 17, -2, 6, BACK, OUT);
+    // 目・口（笑っているような線）・噴気孔
+    px(-25, -2.5, 2.6, 2.6, "#0c2231");
+    px(-24.4, -2.1, 1, 1, "#ffffff");
+    for (var mx = -38; mx <= -22; mx += 2) {
+      px(mx, 4.6 - (mx + 38) * 0.09, 2, 1.3, OUT);
+    }
+    px(-19, -9.5, 3.4, 1.6, OUT);
+    ctx.restore();
+  }
+  function drawDolphins(t, hz, layer) {
+    var swimming = hz.mode === "lunge" || hz.mode === "leave";
+    DOLPHINS.forEach(function (d) {
+      if ((layer === "front") !== d.front) return;
+      // 待機中はその場でゆらゆら、泳ぎ抜ける時は左へ進む
+      var x = d.wx + hz.x * d.sp + Math.sin(t * 1.7 + d.phase * 2.1) * 2;
+      if (x < -64 || x > W + 64) return;
+      var y = d.wy + Math.sin(t * 2.6 + d.phase * 2.2) * 2.6;
+      // 高速で泳ぐ時の水の筋（後ろへ伸びる）。待機中は出さない
+      if (swimming || hz.mode === "in") {
+        ctx.save();
+        ctx.globalAlpha = swimming ? 0.5 : 0.22;
+        for (var i = 0; i < 3; i++) {
+          var ly = y - 7 + i * 7 + Math.sin(t * 13 + d.phase + i * 2) * 1.6;
+          px(x + 34 + i * 5, ly, 15 - i * 3, 1.8, "#dff6ff");
+        }
+        ctx.restore();
+      }
+      drawDolphin(x, y, d.size, t, d.phase);
+    });
+  }
+
   /* --- クラゲ（中心 cx,cy・倍率 s・不透明度 alpha）。
          palette を渡すと色違いになる（省略時はイベントと同じピンク）。 --- */
   var JELLY_PINK = { tent: "#e58bb8", tent2: "#f2a9cb", frill: "#f6c3da", frill2: "#efa8c8",
@@ -2871,7 +4489,11 @@
          それ以外（通常・クラゲ系・チンアナゴ系）では魚群が
          最初から右から入ってきて、クラゲ・チンアナゴとは重なる。
          フィーバーが終わったら、魚群は左へ泳ぎ去りながら
-         薄くなって消える（退場が終わると loop が状態を消す） --- */
+         薄くなって消える（退場が終わると loop が状態を消す）。
+         魚群系モード中で、満タンになってフィーバー終了画面の後に
+         「ピンチの予感…」へ進む回だけは、終了画面の間も魚群を
+         残してピンチの時点で泳ぎ去らせる
+         （holdFeverSchoolForPinch / leaveModeForPinch） --- */
   function drawFeverSchool(t, layer) {
     if (layer !== "back") return;          // 常にマンボウの後ろだけを流れる
     if (state.feverSchoolElapsed === null) return;
@@ -3135,14 +4757,14 @@
         px(wx + Math.sin(t * 1.6 + wi * 2 + wy * .16) * 3, 308 - wy, 3.4, 3.4, wy % 6 ? "#2e8b6e" : "#37a37f");
       }
     });
-    // 大きなマンボウ（右から泳ぎ込んで中央へ。ロゴが上に重なる）
+    // 大きなマンボウ（右から泳ぎ込んで上寄りの中央へ。ロゴが上に重なる）
     var p = reducedMotion ? 1 : Math.min(1, state.titleElapsed / 0.95);
     var ease = 1 - Math.pow(1 - p, 3);
     var mbX = 298 - (298 - 116) * ease;
-    var mbY = 196 + Math.sin(t * 2.1) * 3.4;
+    var mbY = 172 + Math.sin(t * 2.1) * 3.4;
     drawManbou(mbX, mbY, 2.15 + Math.sin(t * 2.1) * 0.02, t, false, false);
     // マンボウの周りのきらめき
-    [[34, 148], [206, 134], [196, 236], [44, 246]].forEach(function (sp, i) {
+    [[34, 124], [206, 110], [196, 212], [44, 222]].forEach(function (sp, i) {
       var a = 0.35 + 0.65 * Math.abs(Math.sin(t * 1.8 + i * 1.6));
       ctx.globalAlpha = a;
       px(sp[0] - 1, sp[1] - 5, 2.4, 10, "#ffe9a8");
@@ -3228,6 +4850,22 @@
     var bob = Math.sin(t * 2.1) * 3.4;
     var scared = (state.phase === "event" || state.phase === "dice" || state.phase === "judging")
       ? (Math.random() - .5) * 1.6 : 0;
+    // 冷水塊では寒さで震え、落雷の直撃直後は感電して震える
+    var hzNow = state.hazard;
+    if (hzNow.active && hzNow.kind === "cold" && !mb.dead &&
+        (hzNow.mode === "in" || hzNow.mode === "chase" || hzNow.mode === "lunge")) {
+      scared += Math.sin(t * 38) * 1.5;
+    }
+    if (hzNow.active && hzNow.kind === "thunder" && hzNow.mode === "lunge" &&
+        hzNow.progress > 0.3 && hzNow.progress < 1.5) {
+      scared += Math.sin(t * 62) * 2.1;
+    }
+    // 巨大イカに巻き付かれている間は、締め付けられて小刻みに震える
+    // （発生時はまだ巻き付いていないので震えない）
+    if (hzNow.active && hzNow.kind === "squid" && !mb.dead &&
+        hzNow.mode === "lunge" && hzNow.progress > 0.35) {
+      scared += Math.sin(t * 34) * 1.3;
+    }
     var mbX = mb.x + scared, mbY = mb.y + bob;
     // イベントの脅威（寄生虫はマンボウの体の上に描くので後回し）
     var hz = state.hazard;
@@ -3270,13 +4908,26 @@
         drawRedTide(t, hz, "back");
       } else if (hz.kind === "net" && hz.mode !== "lunge") {
         drawNetWall(t, hz);
+      } else if (hz.kind === "oil") {
+        drawOilSlick(t, hz, "back");
+        drawBrokenShip(hz.x, hz.y, t, hz);
+      } else if (hz.kind === "cave") {
+        drawCave(t, hz, "back");
+      } else if (hz.kind === "cold") {
+        drawColdWater(t, hz, "back", mbX, mbY, targetScale);
+      } else if (hz.kind === "thunder") {
+        drawThunder(t, hz, "back", mbX, mbY, targetScale);
+      } else if (hz.kind === "squid") {
+        drawSquid(t, hz, "back", mbX, mbY, targetScale * mb.scaleMul);
+      } else if (hz.kind === "dolphin") {
+        drawDolphins(t, hz, "back");
       }
     }
     drawFeverSchool(t, "back");  // フィーバー魚群（虹色魚入り・マンボウの後ろ側）
     drawModeVisual(t, "back");   // 特殊モード（マンボウの後ろ側。魚群系はフィーバー中は出ない）
     ctx.save();
     ctx.globalAlpha = Math.max(0, Math.min(1, mb.alpha));
-    drawManbou(mbX, mbY, targetScale * mb.scaleMul, t, mb.dead, mb.gulp);
+    drawManbou(mbX, mbY, targetScale * mb.scaleMul, t, mb.dead, mb.gulp, targetScale);
     ctx.restore();
     if (hz.active && hz.kind === "parasite") {
       drawParasites(mbX, mbY, targetScale, t, hz);
@@ -3284,6 +4935,35 @@
     if (hz.active && hz.kind === "redtide") {
       // 赤い濁りをマンボウの上にも薄く重ねる
       drawRedTide(t, hz, "front");
+    }
+    if (mb.oiled > 0.01) {
+      // 油流出の失敗時：真っ黒にまみれた姿を体の上に重ねる
+      drawOilCoating(mbX, mbY, targetScale * mb.scaleMul, t, targetScale);
+    }
+    if (hz.active && hz.kind === "oil") {
+      // 油膜の虹色の照りと、失敗時に降る油の滴を手前に重ねる
+      drawOilSlick(t, hz, "front");
+    }
+    if (hz.active && hz.kind === "cave") {
+      // 成功時の光／失敗時の暗闇を手前に重ねる
+      // （入口のアーチは back 側でマンボウの後ろに描く）
+      drawCave(t, hz, "front");
+    }
+    if (hz.active && hz.kind === "cold") {
+      // 冷気・霜・白い息・凍りついた氷を手前に重ねる
+      drawColdWater(t, hz, "front", mbX, mbY, targetScale);
+    }
+    if (hz.active && hz.kind === "thunder") {
+      // 雷雲・雨・稲妻を手前に重ねる
+      drawThunder(t, hz, "front", mbX, mbY, targetScale);
+    }
+    if (hz.active && hz.kind === "squid") {
+      // 体に巻きつく触手を手前に重ねる
+      drawSquid(t, hz, "front", mbX, mbY, targetScale * mb.scaleMul);
+    }
+    if (hz.active && hz.kind === "dolphin") {
+      // 手前を泳ぎ抜けるイルカを重ねる
+      drawDolphins(t, hz, "front");
     }
     if (hz.active && hz.kind === "net" && hz.mode === "lunge") {
       // 失敗時：網がマンボウに被さり、やがて袋になって包む
@@ -3509,25 +5189,172 @@
           hz.progress += dt;
           hz.x += (state.manbou.x - hz.x) * Math.min(1, dt * 5);
         }
+      } else if (hz.kind === "oil") {
+        if (hz.mode === "in") {
+          // 登場時：壊れた船が右から来て、油膜が水面に広がっていく
+          hz.x += (0 - hz.x) * Math.min(1, dt * 1.9);
+          hz.y += (0 - hz.y) * Math.min(1, dt * 1.9);
+          hz.alpha = Math.min(1, hz.alpha + dt * 0.55);
+          if (Math.abs(hz.x) < 3 && hz.alpha >= 1) hz.mode = "chase";
+        } else if (hz.mode === "chase") {
+          hz.x = Math.sin(t * 0.7) * 2.5;   // 波に揺られて漂う
+          hz.y = Math.sin(t * 1.1) * 1.6;
+        } else if (hz.mode === "leave") {
+          // 成功時：船が右へ去っていき、油膜も流れ去って海が綺麗に戻る
+          hz.progress += dt;
+          hz.x += dt * (34 + hz.progress * 46);
+          hz.y += (-4 - hz.y) * Math.min(1, dt * 1.2);
+          hz.alpha -= dt * 0.42;
+          if (hz.x > 200 && hz.alpha <= 0) { hz.active = false; hz.mode = "wait"; }
+        } else if (hz.mode === "lunge") {
+          // 失敗時：船が傾いて沈みかけ、油がどんどん漏れて
+          // マンボウが油にまみれて真っ黒になっていく
+          hz.progress += dt;
+          hz.x = Math.max(-18, hz.x - dt * 3);
+          hz.y = Math.min(8, hz.y + dt * 2.4);
+          state.manbou.oiled = Math.min(1, Math.max(0, (hz.progress - 0.55) / 1.1));
+        }
+      } else if (hz.kind === "cave") {
+        if (hz.mode === "in") {
+          // 登場時：左右の岩壁が閉じてきて洞窟の分かれ道になる
+          hz.x += (0 - hz.x) * Math.min(1, dt * 2.2);
+          hz.alpha = Math.min(1, hz.alpha + dt * 1.8);
+          if (Math.abs(hz.x) < 1.5 && hz.alpha >= 1) hz.mode = "chase";
+        } else if (hz.mode === "chase") {
+          hz.x = 0;
+        } else if (hz.mode === "leave") {
+          // 成功時：出口の光が広がり（drawCave 側）、
+          // マンボウが抜けた後は岩壁が薄れて通常の海に戻る
+          hz.progress += dt;
+          if (hz.progress > 1.4) {
+            hz.alpha -= dt * 0.8;
+            if (hz.alpha <= 0) { hz.active = false; hz.mode = "wait"; }
+          }
+        } else if (hz.mode === "lunge") {
+          // 失敗時：暗闇が広がっていく（drawCave 側）
+          hz.progress += dt;
+        }
+      } else if (hz.kind === "cold") {
+        if (hz.mode === "in") {
+          // 登場時：冷たい海水が右から流れ込んでくる
+          hz.alpha = Math.min(1, hz.alpha + dt * 1.5);
+          hz.x += (124 - hz.x) * Math.min(1, dt * 2);
+          if (Math.abs(hz.x - 124) < 2 && hz.alpha >= 1) hz.mode = "chase";
+        } else if (hz.mode === "chase") {
+          hz.x = 124 + Math.sin(t * 1.5) * 5;
+        } else if (hz.mode === "leave") {
+          // 成功時：冷水が右へ退いて暖かい海流が戻る
+          hz.progress += dt;
+          hz.x += dt * 90;
+          hz.alpha -= dt * 0.45;
+          if (hz.x > 265 || hz.alpha <= 0) { hz.active = false; hz.mode = "wait"; }
+        } else if (hz.mode === "lunge") {
+          // 失敗時：冷水が画面いっぱいに広がって凍りつく
+          hz.progress += dt;
+          hz.x = Math.max(-22, hz.x - dt * 58);
+        }
+      } else if (hz.kind === "thunder") {
+        if (hz.mode === "in") {
+          // 登場時：雷雲が左から近づいてくる
+          hz.x += (0 - hz.x) * Math.min(1, dt * 1.9);
+          hz.alpha = Math.min(1, hz.alpha + dt * 1.6);
+          if (Math.abs(hz.x) < 2 && hz.alpha >= 1) hz.mode = "chase";
+        } else if (hz.mode === "chase") {
+          hz.x = Math.sin(t * 0.6) * 3;
+        } else if (hz.mode === "leave") {
+          // 成功時：雷雲が右へ去って晴れていく
+          hz.progress += dt;
+          hz.x += dt * 100;
+          hz.alpha -= dt * 0.5;
+          if (hz.x > 270 || hz.alpha <= 0) { hz.active = false; hz.mode = "wait"; }
+        } else if (hz.mode === "lunge") {
+          // 失敗時：雷雲がマンボウの真上に居座って直撃する
+          hz.progress += dt;
+          hz.x += (0 - hz.x) * Math.min(1, dt * 3);
+        }
+      } else if (hz.kind === "squid") {
+        if (hz.mode === "in") {
+          // 登場時：右端から巨大な触手1本が伸びてきて、
+          // マンボウの右側でうねって待機する（まだ巻き付かない）
+          hz.alpha = Math.min(1, hz.alpha + dt * 0.62);
+          if (hz.alpha >= 1) hz.mode = "chase";
+        } else if (hz.mode === "chase") {
+          hz.alpha = 1;   // 右側でうねって待機し続ける
+        } else if (hz.mode === "leave") {
+          // 成功時：掴みかかろうとするが振りほどかれて、
+          // 触手が右端へ引っ込んでいく
+          hz.progress += dt;
+          hz.alpha = Math.max(0, 1 - Math.max(0, hz.progress - 0.35) / 0.95);
+          if (hz.alpha <= 0) { hz.active = false; hz.mode = "wait"; }
+        } else if (hz.mode === "lunge") {
+          // 失敗時：巻き付いて強く締め付け、そのまま引きずり込む
+          hz.progress += dt;
+          hz.alpha = 1;
+        }
+        // 巻き付いて締め付ける間だけ体が少し潰れる
+        var squeezeAmt = hz.mode === "lunge"
+          ? Math.max(0, Math.min(1, (hz.progress - 0.35) / 0.5)) : 0;
+        state.manbou.scaleMul = 1 - 0.07 * squeezeAmt *
+          (0.55 + 0.45 * Math.sin(t * 4));
+      } else if (hz.kind === "dolphin") {
+        if (hz.mode === "in") {
+          // 登場時：右から入ってきて、右側の待機位置で止まる
+          hz.x += (0 - hz.x) * Math.min(1, dt * 2.1);
+          if (Math.abs(hz.x) < 1.5) { hz.x = 0; hz.mode = "chase"; }
+        } else if (hz.mode === "chase") {
+          hz.x = 0;   // 右側で待機し続ける
+        } else if (hz.mode === "leave") {
+          // 成功時：待機位置から群れが左へ泳ぎ抜けていく。
+          // 間隔が広く最後尾は画面右の外にいるので、
+          // 全員が通り過ぎるまで長く泳ぎ続ける
+          hz.progress += dt;
+          hz.x -= dt * (95 + hz.progress * 160);
+          if (hz.x < -730) { hz.active = false; hz.mode = "wait"; }
+        } else if (hz.mode === "lunge") {
+          // 失敗時：待機位置から一気に加速して突っ込んでくる。
+          // 先頭がぶつかった後も、後続が順に泳ぎ抜けていく
+          hz.progress += dt;
+          hz.x -= dt * (55 + hz.progress * 190);
+          if (hz.x < -730) { hz.active = false; hz.mode = "wait"; }
+        }
       }
     }
     // マンボウのダッシュ／沈下
     var mb = state.manbou;
     /* 定位置への引き寄せ：イベント中（タップしてイベントに
-       進んでからダイス・判定まで）は従来のイベント位置、
+       進んでからダイス・判定まで）は従来のイベント位置が目標に
+       なるが、釣り・寄生虫・クラゲ？ビニール？・海底洞窟は真ん中が
+       目標のままなのでイベント位置へスライドしない。
        それ以外の時（通常・特殊モード・フィーバー・
-       「ピンチの予感…」の待機中・突破後・クリア）は
+       「ピンチの予感…」の待機中・突破後・クリア）も
        表示エリアの真ん中が目標になり、切り替わった時に
        スッと滑らかに移動する。ダッシュ中と、クラゲを食べる・
        迷子で泳ぎ去るなど専用の動きがある間はそちらを優先し、
        ゲームオーバー中は失敗演出の動きを邪魔しないよう引かない */
     var inEvent = state.phase === "event" ||
                   state.phase === "dice" || state.phase === "judging";
-    var homeX = inEvent ? MANBOU_EVENT_X : MANBOU_CENTER_X;
-    var homeY = inEvent ? MANBOU_EVENT_Y : MANBOU_CENTER_Y;
+    var slideToEvent = inEvent && !isCenteredEvent(state.currentEvent);
+    var homeX = slideToEvent ? MANBOU_EVENT_X : MANBOU_CENTER_X;
+    var homeY = slideToEvent ? MANBOU_EVENT_Y : MANBOU_CENTER_Y;
     if (mb.dash > 0) {
       mb.dash -= dt;
       mb.x += (58 - mb.x) * Math.min(1, dt * 5);
+    } else if (mb.dodging) {
+      // イルカの群れの間を上下に泳いで、ぶつからずにすり抜ける
+      mb.dodgeT += dt;
+      mb.x += (MANBOU_CENTER_X - mb.x) * Math.min(1, dt * 3.2);
+      var dodgeAmp = 27 * Math.min(1, mb.dodgeT * 3) *
+        Math.max(0, 1 - Math.max(0, mb.dodgeT - 2.05) / 0.55);
+      mb.y = MANBOU_EVENT_Y + Math.sin(mb.dodgeT * 6.4) * dodgeAmp;
+    } else if (mb.exitSwim) {
+      // 海底洞窟：選んだ入口へ泳いでいき、入口に近づくと
+      // 光／暗闇の中に消えていく
+      mb.x += (mb.exitX - mb.x) * Math.min(1, dt * 1.9);
+      mb.y += (mb.exitY - mb.y) * Math.min(1, dt * 1.9);
+      if (Math.abs(mb.exitX - mb.x) < 36) {
+        mb.alpha = Math.max(0, mb.alpha - dt * 0.85);
+        mb.scaleMul = Math.max(0.72, mb.scaleMul - dt * 0.16);
+      }
     } else if (state.phase !== "over" && !mb.jellyEat && !mb.lostAway) {
       var homeRate = Math.min(1, dt * 3.2);
       mb.x += (homeX - mb.x) * homeRate;
@@ -3591,6 +5418,27 @@
       var netScale = state.displayScale;
       mb.y = Math.max(Math.min(16 + 40 * netScale, MANBOU_EVENT_Y), mb.y - dt * 10.5);
       mb.spin = Math.sin(t * 5.2) * 0.15;
+    } else if (mb.grabbed) {
+      // 巨大イカの触手に掴まれて、画面の外（右下）へ引きずり込まれる
+      mb.grabbedT += dt;
+      mb.x += dt * (24 + mb.grabbedT * 105);
+      mb.y += (142 - mb.y) * Math.min(1, dt * 1.35);
+      mb.spin = Math.sin(mb.grabbedT * 6.2) * 0.2;
+    } else if (mb.knocked) {
+      // イルカにぶつかって回転しながら吹っ飛び、海底近くに落ちる
+      mb.knockT += dt;
+      mb.x += mb.knockVx * dt;
+      mb.y += mb.knockVy * dt;
+      mb.knockVy += 185 * dt;
+      mb.knockVx *= Math.max(0, 1 - 0.55 * dt);
+      if (mb.x < 30) { mb.x = 30; mb.knockVx *= -0.22; }
+      if (mb.y >= 148) {
+        mb.y = 148;
+        mb.knockVy = 0;
+        mb.spin += (0.85 - mb.spin) * Math.min(1, dt * 3);
+      } else {
+        mb.spin += dt * 8.5;
+      }
     } else if (mb.dead) { mb.y = Math.min(152, mb.y + dt * 13); mb.spin = Math.min(0.9, mb.spin + dt * 0.8); }
     if (state.phase === "title") drawTitleScene(t, dt);
     else drawScene(t, dt);
@@ -3782,6 +5630,7 @@
            テキストと同じ色の「？」が出る（drawTeaseMark） */
         state.feverTease = tease;
         state.feverTeaseElapsed = 0;
+        setSceneDim(tease.dim);   // 確度が上がるほどマンボウ表示画面を濃く暗くする
         setPhase("feverWait");
         /* 促し文言は出さず前演出の文言だけ表示する。
            この後は画面のどこをタップしても突入判定に進む
@@ -3800,8 +5649,8 @@
       if (state.growth + GROWTH_PER_SPIN < GROWTH_MAX) {
         /* 前演出にならなかった時だけモードの抽選。
            そのスピンでバーが満タンになる場合はイベント優先で
-           抽選しない（モード中の継続は afterSpin 側でイベント
-           突入時に終了する）。
+           抽選しない（モード中の継続は afterSpin 側で
+           「ピンチの予感…」の時点で滑らかに去らせる）。
            通常モードでは1回の抽選で弱い版がそれぞれ8%・
            強い版がそれぞれ1%（変化なし73%）。
            弱い版のモード中は1回の抽選で15%で同じ種類の
@@ -3828,7 +5677,9 @@
      成功したらフィーバーに突入してそのままフィーバーの抽選で回り
      （クラゲ系・チンアナゴ系は見た目もそのまま残ってフィーバー
      魚群と重なり、魚群系はフィーバー魚群を優先して二重にせず、
-     どちらもフィーバーが終わった時に通常モードへ戻る）、
+     どちらもフィーバーが終わった時に通常モードへ戻る。
+     満タンで「ピンチの予感…」へ進む回だけは、フィーバー終了画面の
+     間も生き物を残してピンチの時点で滑らかに去らせる）、
      失敗したらその時点で特殊モードを
      終了して通常モードに戻し（弱い版・強い版どちらも生き物は
      パッと消えず、弱い版から通常モードに戻る時と同じように
@@ -3841,6 +5692,7 @@
     if (state.phase !== "feverWait") return;
     var confirmChance = state.feverTease ? state.feverTease.confirm : 0.50;
     state.feverTease = null;
+    setSceneDim(0);   // フィーバー突入でも「気のせいだった…」でも暗転を戻す
     /* フィーバー／気のせいが決まったので、前演出中に半分に
        下げていたBGMを元の音量に戻す */
     setBgmDucked(false);
@@ -3854,7 +5706,7 @@
       setPhase("feverMiss");
       setMessage("<span class='miss-text'>気のせいだった…</span>");
       sfx.miss();
-      setTimeout(function () {
+      gameTimeout(function () {
         if (state.phase !== "feverMiss") return;
         startSpin(false);
       }, 900);
@@ -3908,12 +5760,12 @@
       var arpNotes = [1047, 1319, 1568, 2093, 1568, 1319];
       for (var b = 0; b <= 35; b++) {
         (function (freq, ms) {
-          setTimeout(function () { sfx.spinArp(freq); }, ms);
+          gameTimeout(function () { sfx.spinArp(freq); }, ms);
         })(arpNotes[b % arpNotes.length], b * 60);
       }
     }
     var tickCount = 0;
-    var tickTimer = setInterval(function () {
+    var tickTimer = gameInterval(function () {
       tickCount++;
       if (!feverSpin && tickCount % 2 === 0) sfx.tick();
       STAT_DEFS.forEach(function (def, i) {
@@ -3927,7 +5779,7 @@
     });
 
     STAT_DEFS.forEach(function (def, i) {
-      setTimeout(function () {
+      gameTimeout(function () {
         var el = slotEls[def.key];
         el.reel.classList.remove("spinning");
         el.reel.classList.add("stopped");
@@ -3943,10 +5795,16 @@
            （下の respinFish / respinRainbowFish） */
         var gain = isFish ? FISH_VALUE : (isRainbow ? RAINBOW_FISH_VALUE : v);
         state.stats[def.key] += gain;
+        if (feverSpin) {
+          state.feverTotalGain += gain;   // 終了画面の合計用
+          if (state.feverTotalGain > state.bestFeverGain) {
+            state.bestFeverGain = state.feverTotalGain;   // ベストフィーバー更新
+          }
+        }
         refreshStats(gain > 0 ? def.key : null);
         sfx.stop(gain);
         if (i === STAT_DEFS.length - 1) {
-          clearInterval(tickTimer);
+          gameClearInterval(tickTimer);
           var fishIdx = [], rainbowIdx = [];
           results.forEach(function (r, j) {
             if (r === FISH) fishIdx.push(j);
@@ -3956,12 +5814,12 @@
             /* 虹色魚の目を見せてから、虹色魚が出たリールだけ回り直す。
                本回転で+0が出ていても、フィーバー終了は回り直しが
                終わった後の afterSpin で行う */
-            setTimeout(function () { respinRainbowFish(rainbowIdx, results, growthGain, spinId); }, 700);
+            gameTimeout(function () { respinRainbowFish(rainbowIdx, results, growthGain, spinId); }, 700);
           } else if (!feverSpin && fishIdx.length) {
             /* 魚の目を見せてから、魚が出たリールだけ回り直す */
-            setTimeout(function () { respinFish(fishIdx, results, growthGain, spinId); }, 700);
+            gameTimeout(function () { respinFish(fishIdx, results, growthGain, spinId); }, 700);
           } else {
-            setTimeout(function () { afterSpin(feverSpin, results, growthGain, spinId); }, 420);
+            gameTimeout(function () { afterSpin(feverSpin, results, growthGain, spinId); }, 420);
           }
         }
       }, 650 + i * 380);
@@ -3980,7 +5838,7 @@
     burst(state.manbou.x, state.manbou.y - 16, ["#ffd166", "#ffe08a", "#ffffff"], 14);
     var respinResults = fishIdx.map(function () { return drawFishRespinValue(); });
     var tickCount = 0;
-    var tickTimer = setInterval(function () {
+    var tickTimer = gameInterval(function () {
       tickCount++;
       if (tickCount % 2 === 0) sfx.tick();
       fishIdx.forEach(function (idx) {
@@ -3995,7 +5853,7 @@
       el.reel.classList.add("spinning");
     });
     fishIdx.forEach(function (idx, k) {
-      setTimeout(function () {
+      gameTimeout(function () {
         var def = STAT_DEFS[idx];
         var el = slotEls[def.key];
         el.reel.classList.remove("spinning");
@@ -4008,8 +5866,8 @@
         refreshStats(v > 0 ? def.key : null);
         sfx.stop(v);
         if (k === fishIdx.length - 1) {
-          clearInterval(tickTimer);
-          setTimeout(function () { afterSpin(false, results, growthGain, spinId); }, 420);
+          gameClearInterval(tickTimer);
+          gameTimeout(function () { afterSpin(false, results, growthGain, spinId); }, 420);
         }
       }, 650 + k * 380);
     });
@@ -4035,10 +5893,10 @@
     var lastStopMs = 650 + (rainbowIdx.length - 1) * 380;
     for (var b = 0; b * 60 <= lastStopMs; b++) {
       (function (freq, ms) {
-        setTimeout(function () { sfx.spinArp(freq); }, ms);
+        gameTimeout(function () { sfx.spinArp(freq); }, ms);
       })(arpNotes[b % arpNotes.length], b * 60);
     }
-    var tickTimer = setInterval(function () {
+    var tickTimer = gameInterval(function () {
       rainbowIdx.forEach(function (idx) {
         var el = slotEls[STAT_DEFS[idx].key];
         if (!el.reel.classList.contains("spinning")) return;
@@ -4051,7 +5909,7 @@
       el.reel.classList.add("spinning");
     });
     rainbowIdx.forEach(function (idx, k) {
-      setTimeout(function () {
+      gameTimeout(function () {
         var def = STAT_DEFS[idx];
         var el = slotEls[def.key];
         el.reel.classList.remove("spinning");
@@ -4063,18 +5921,22 @@
         results[idx] = v;   // afterSpin 側の判定用に最終結果へ差し替える
         var gain = isRainbow ? RAINBOW_FISH_VALUE : v;
         state.stats[def.key] += gain;
+        state.feverTotalGain += gain;   // 回り直し分も終了画面の合計に含める
+        if (state.feverTotalGain > state.bestFeverGain) {
+          state.bestFeverGain = state.feverTotalGain;   // ベストフィーバー更新
+        }
         refreshStats(def.key);
         sfx.stop(gain);
         if (k === rainbowIdx.length - 1) {
-          clearInterval(tickTimer);
+          gameClearInterval(tickTimer);
           var nextIdx = rainbowIdx.filter(function (idx2, k2) {
             return respinResults[k2] === RAINBOW_FISH;
           });
           if (nextIdx.length) {
             /* 虹色魚がまた出たリールだけ、さらに回り直す（連鎖） */
-            setTimeout(function () { respinRainbowFish(nextIdx, results, growthGain, spinId); }, 700);
+            gameTimeout(function () { respinRainbowFish(nextIdx, results, growthGain, spinId); }, 700);
           } else {
-            setTimeout(function () { afterSpin(true, results, growthGain, spinId); }, 420);
+            gameTimeout(function () { afterSpin(true, results, growthGain, spinId); }, 420);
           }
         }
       }, 650 + k * 380);
@@ -4088,12 +5950,29 @@
     if (spinId <= growthAppliedSpinSeq) return;
     growthAppliedSpinSeq = spinId;
     state.growth = Math.min(GROWTH_MAX, state.growth + growthGain);
+    /* 満タンになった場合は、特殊モードの終わらせ方を決める前に
+       次のイベントを抽選しておく。イベントへ進む回では
+       「ピンチの予感…」が出た時点で生き物を滑らかに去らせるので、
+       フィーバー終了画面を経由する場合も含め、その時点までは
+       生き物を残す（下の pinchAfterFeverEnd） */
+    var reachedFull = state.growth >= GROWTH_MAX;
+    var fullEvent = reachedFull ? drawEvent(state.lap) : null;
+    var pinchAfterFeverEnd = feverSpin && !!fullEvent;
     /* フィーバー中にどれか1つでも+0が出たら、その回でフィーバー終了。
        その回の抽選・成長度+1はフィーバーのまま適用済みで、
        次の回から通常モードに戻る。フィーバー中も残っていた
-       特殊モードも、フィーバー終了のこの時点で終了する */
+       特殊モードも、フィーバー終了のこの時点で終了する。
+       ただしこの回で満タンになってフィーバー終了画面の後に
+       「ピンチの予感…」へ進む場合は、生き物を終了画面の間も
+       残してピンチの時点で滑らかに去らせる（魚群系は
+       フィーバー魚群のまま残す holdFeverSchoolForPinch、
+       クラゲ系・チンアナゴ系はモードを残す） */
     var feverEnded = feverSpin && results.indexOf(0) >= 0;
-    if (feverEnded) { setFever(false); clearMode(); }
+    if (feverEnded) {
+      setFever(false);
+      if (pinchAfterFeverEnd && isSchoolMode(state.mode)) holdFeverSchoolForPinch();
+      else if (!pinchAfterFeverEnd) clearMode();
+    }
     /* フィーバー終了で「のんびり波」に戻る。ただしこの回でバーが
        満タンになってイベントへ進む場合は、「ピンチの予感…」の
        待機中は今流れているBGMを半分の音量のままにし、タップして
@@ -4107,41 +5986,83 @@
     else sfx.growth();
     burst(state.manbou.x, state.manbou.y - 16, ["#ffd166", "#ffffff", "#8fe3a8"], 18);
 
-    if (state.growth >= GROWTH_MAX) {
+    if (reachedFull) {
       /* フィーバー中の+1で満タンになっても通常通りイベントへ進み、
          フィーバーはここでリセットされる。フィーバー中も残って
-         いた特殊モードもフィーバー終了のこの時点で終了する
-         （フィーバーでない通常回転で満タンになった場合は、
-         従来通り試練イベント突入時点で終了する） */
+         いた特殊モードは、イベントへ進む場合はフィーバー終了画面の
+         間も生き物を残し、「ピンチの予感…」が出た時点で滑らかに
+         去らせる（魚群系はフィーバー魚群のまま残す）。
+         イベントが無い満タンでは従来通りこの時点で終了する。
+         フィーバーでない通常回転で満タンになった場合も、
+         「ピンチの予感…」の時点で生き物が滑らかに去り始める */
       setFever(false);
-      if (feverSpin) clearMode();
-      var ev = drawEvent(state.lap);
+      if (pinchAfterFeverEnd && isSchoolMode(state.mode)) holdFeverSchoolForPinch();
+      else if (feverSpin && !pinchAfterFeverEnd) clearMode();
+      var ev = fullEvent;
       if (ev) {
         /* バーが満タンになったら「ピンチの予感…」と表示して
            待機する。待機中は今流れているBGMを半分の音量にし、
            マンボウは真ん中のまま。自動では進まず、オプション
            ボタン以外をもう一回タップしたらイベントに進む
            （resolveEventWait）。その時にマンボウがイベント位置へ
-           滑らかに移動し、イベントBGM「迫る影」が通常音量で
-           流れる。待機中は eventWait なのでルーレットは回らない。 */
+           滑らかに移動し（釣り・寄生虫・クラゲ？ビニール？・
+           海底洞窟は真ん中のまま）、イベントBGM「迫る影」が通常音量で
+           流れる。待機中は eventWait なのでルーレットは回らない。
+           特殊モードの生き物は「ピンチの予感…」が出たこの時点で
+           滑らかに去り始める（leaveModeForPinch。待機中に
+           タップしてイベントへ進んでも退場は打ち切らず、
+           イベント突入後も去り終わるまで続く） */
         state.pendingEvent = ev;
+        if (feverSpin) {
+          /* フィーバー中に満タンでイベントへ進む場合も、まず
+             フィーバー終了画面を出してタップを待つ。タップ後に
+             「ピンチの予感…」の待機へ進む（BGMを半分にするのも
+             その時点からで、終了画面の間は今のBGMのまま。
+             終了画面の間残していた特殊モードの生き物も、
+             ピンチのこの時点で滑らかに去り始める） */
+          showFeverEnd(function () {
+            leaveModeForPinch();
+            setPhase("eventWait");
+            setMessage("<span class='pinch-text'>ピンチの予感…</span>");
+            setBgmDucked(true);
+          });
+          return;
+        }
+        leaveModeForPinch();
         setPhase("eventWait");
         setMessage("<span class='pinch-text'>ピンチの予感…</span>");
         setBgmDucked(true);
         return;
       }
-      /* イベントに入る場合は startEvent でモード終了。
-         イベントが無い満タン（クリア等）でもモードは持ち越さない */
+      /* イベントが無い満タン（クリア等）ではモードを持ち越さない
+         （イベントへ進む場合は上の「ピンチの予感…」の時点で
+         生き物の退場が始まっている） */
       clearMode();
       if (state.lap >= MAX_LAP && !state.cleared) {
-        state.cleared = true;
-        refreshHud();
-        setPhase("clear");
-        setMessage("おとなになった！");
-        setBgm("clear");   // クリア時は「ノリノリ海流」
-        sfx.clear();
-        burst(state.manbou.x, state.manbou.y - 24, ["#ffd166", "#ff8a5c", "#5fd4e8", "#8fe3a8", "#ffffff"], 42);
-        setTimeout(showClear, 1300);
+        var doClear = function () {
+          state.cleared = true;
+          refreshHud();
+          setPhase("clear");
+          setMessage("おとなになった！");
+          setBgm("clear");   // クリア時は「ノリノリ海流」
+          sfx.clear();
+          burst(state.manbou.x, state.manbou.y - 24, ["#ffd166", "#ff8a5c", "#5fd4e8", "#8fe3a8", "#ffffff"], 42);
+          gameTimeout(showClear, 1300);
+        };
+        /* フィーバー中に満タンで終わった場合も、まず終了画面を
+           出してタップ後にクリアへ進む */
+        if (feverSpin) showFeverEnd(doClear);
+        else doClear();
+        return;
+      }
+      if (feverSpin) {
+        /* フィーバー中に満タンで終わった場合も、まず終了画面を
+           出してタップ後に次の周へ進む */
+        showFeverEnd(function () {
+          advanceLap();   // イベントのない周はそのまま次周へ（将来用）
+          setPhase("idle");
+          setMessage(WAIT_MSG);
+        });
         return;
       }
       advanceLap();   // イベントのない周はそのまま次周へ（将来用）
@@ -4150,20 +6071,65 @@
        虹色魚の回り直しでは進めず、本回転1回につきここで1回だけ）。
        フィーバー終了・イベント到達でリセット済みの場合は進めない */
     if (feverSpin && !feverEnded && state.fever) advanceFeverWeights();
-    setPhase("idle");
     if (feverEnded) {
-      setMessage("フィーバー終了…<br>どんどんまわそう！");
-    } else if (state.fever) {
+      /* +0でフィーバーが終わったら終了画面を出してタップを待ち、
+         タップで通常のルーレット待ちに戻る（そのタップでは
+         ルーレットは回らない） */
+      showFeverEnd(function () {
+        setPhase("idle");
+        setMessage(WAIT_MSG);
+      });
+      return;
+    }
+    setPhase("idle");
+    if (state.fever) {
       setMessage("<span class='fever-text'>フィーバー中！</span><br>どんどんまわそう！");
     } else {
       setMessage(WAIT_MSG);
     }
   }
 
+  /* フィーバーが終わったら、「フィーバー！」表示の位置に
+     「フィーバー終了…／フィーバー継続 ○○／ステータス合計 +○○」
+     を3行で出して、タップするまで待機する。継続数はその
+     フィーバーの本回転数（虹色魚の回り直しは含まない。
+     feverSpinCount は終了時に0に戻るので、setFever が
+     終了時点で控えた feverEndSpinCount を使う）、合計はその
+     フィーバー中に増えた全ステータスの合計（虹色魚の
+     回り直し分も含む）。
+     タップしたら nextAction で次へ進む（通常のルーレット待ち、
+     満タンで終わった場合は「ピンチの予感…」の待機など）。
+     そのタップではルーレットは回らない。待機中は feverEndWait
+     なので、オプションボタン以外の画面のどこをタップしても
+     進む（下の document のキャプチャ段階の処理） */
+  function showFeverEnd(nextAction) {
+    var chip = $("feverChip");
+    chip.innerHTML = "フィーバー終了…<br>フィーバー継続 " + state.feverEndSpinCount +
+      "<br>ステータス合計 +" + state.feverTotalGain;
+    chip.classList.remove("show");
+    chip.classList.add("ended");
+    state.feverEndAction = nextAction;
+    setPhase("feverEndWait");
+    setMessage("<span class='hl'>タップして つぎへ！</span>");
+  }
+  /* フィーバー終了画面の待機中にタップされたら、終了表示を消して
+     控えていた次の状態へ進む。phase が feverEndWait から離れて
+     feverEndAction も空になるので、連打で二重に進まない */
+  function resolveFeverEndWait() {
+    if (state.phase !== "feverEndWait" || !state.feverEndAction) return;
+    var nextAction = state.feverEndAction;
+    state.feverEndAction = null;
+    var chip = $("feverChip");
+    chip.classList.remove("ended");
+    chip.textContent = "フィーバー！";
+    nextAction();
+  }
+
   /* 「ピンチの予感…」の待機中にタップされたらイベントに進む。
      半分に下げていたBGMを元の音量に戻してから startEvent するので、
      イベントBGM「迫る影」は通常音量（スライダーの約70%）で流れ、
-     マンボウもこの時点からイベント位置へ滑らかに移動する。
+     マンボウもこの時点からイベント位置へ滑らかに移動する
+     （釣り・寄生虫・クラゲ？ビニール？・海底洞窟は真ん中のまま）。
      phase が eventWait から離れるので連打で二重に進まない。 */
   function resolveEventWait() {
     if (state.phase !== "eventWait" || !state.pendingEvent) return;
@@ -4174,7 +6140,12 @@
   }
 
   function startEvent(ev) {
-    clearMode();   // 試練イベントに入った時点でモード終了
+    /* 特殊モードは「ピンチの予感…」の時点で終了し、生き物の
+       退場が始まっている。待機中にすぐタップしてイベントへ
+       進んだ場合も退場を打ち切らず、去り終わるまで描き続ける
+       （途中で消すと残った生き物がパッと消えてしまう）。
+       万一モードが残っていたら、ここで退場を始める */
+    if (state.mode) leaveMode(state.mode);
     state.currentEvent = ev;
     var hz = state.hazard;
     hz.active = true;
@@ -4192,14 +6163,25 @@
     else if (ev.id === "jelly") { hz.x = -58; hz.y = 0; }
     else if (ev.id === "redtide") { hz.x = 252; hz.y = state.manbou.y; hz.alpha = 0; }
     else if (ev.id === "net") { hz.x = 288; hz.y = 0; }
+    else if (ev.id === "oil") { hz.x = 175; hz.y = 0; hz.alpha = 0; }
+    else if (ev.id === "cave") { hz.x = 48; hz.y = 0; hz.alpha = 0; }
+    else if (ev.id === "cold") { hz.x = 252; hz.y = state.manbou.y; hz.alpha = 0; }
+    else if (ev.id === "thunder") { hz.x = -150; hz.y = 0; hz.alpha = 0; }
+    else if (ev.id === "squid") { hz.x = 0; hz.y = 0; hz.alpha = 0; }
+    else if (ev.id === "dolphin") { hz.x = 150; hz.y = 0; }
+    state.manbou.oiled = 0;
+    state.manbou.grabbed = false;
+    state.manbou.knocked = false;
+    state.manbou.dodging = false;
+    state.manbou.flip = false;
+    state.manbou.exitSwim = false;
     textWindowEl.classList.add("danger");
     ev.statKeys.forEach(function (key) { slotEls[key].root.classList.add("highlight"); });
     setBgm("event");   // イベント突入で「迫る影」に切り替え
     setPhase("event");
     /* イベント発生時の文言は必ず3行に分ける:
        「（イベント文）」／「（ステータス名を「と」でつないだもの）で」／
-       「乗り切れるか？」。3ステータスのイベントでは
-       「ちからとかしこさとけんこうで」の形になる。 */
+       「乗り切れるか？」（例:「すばやさとけんこうで」）。 */
     var statNamesHtml = ev.statNames.map(function (name) {
       return "<span class='hl'>" + name + "</span>";
     }).join("と");
@@ -4220,7 +6202,13 @@
     var terms = ev.statKeys.map(function (key, i) {
       return ev.statNames[i].charAt(0) + "<span class='hl'>" + state.stats[key] + "</span>";
     }).join("＋");
-    return "（" + terms + "）÷" + ev.statKeys.length + " × ダイス合計 <span class='hl'>" +
+    /* 単独ステータスのイベント（釣り・寄生虫・落雷・巨大イカ・
+       イルカの群れ）は平均を
+       取らないので、括弧と÷なしで「か12 × ダイス合計 …」と出す */
+    var head = ev.statKeys.length === 1
+      ? terms
+      : "（" + terms + "）÷" + ev.statKeys.length;
+    return head + " × ダイス合計 <span class='hl'>" +
       (sum === null ? "？" : sum) + "</span> ＝ <span class='hl result'>" +
       (width === null ? "？" : width) + "</span>";
   }
@@ -4261,9 +6249,7 @@
     var ev = state.currentEvent;
     setPhase("dice");
     setTextMode("dice");
-    /* 振っている間も計算式を出し、ダイス合計と結果は「？」にする。
-       3ステータスのイベントは式が長いので少し小さな文字にする */
-    $("formula").classList.toggle("compact", ev.statKeys.length > 2);
+    /* 振っている間も計算式を出し、ダイス合計と結果は「？」にする */
     $("formula").innerHTML = formulaHtml(ev, null, null);
     renderZoneTicks(ev.range);
     $("judgeLine").innerHTML = "";
@@ -4273,7 +6259,7 @@
     diceEls.forEach(function (el) { el.classList.remove("landed"); el.classList.add("rolling"); });
 
     var dice = [0, 0, 0].map(function () { return 1 + Math.floor(Math.random() * 6); });
-    var rollTimer = setInterval(function () {
+    var rollTimer = gameInterval(function () {
       sfx.dice();
       diceEls.forEach(function (el) {
         if (el.classList.contains("rolling")) drawDie(el, 1 + Math.floor(Math.random() * 6));
@@ -4284,14 +6270,14 @@
        演出はそのままで、最後のダイスが止まるまで約2.0秒
        （930 + i*540ms、最後は2010ms）。 */
     dice.forEach(function (v, i) {
-      setTimeout(function () {
+      gameTimeout(function () {
         diceEls[i].classList.remove("rolling");
         diceEls[i].classList.add("landed");
         drawDie(diceEls[i], v);
         sfx.land();
         if (i === 2) {
-          clearInterval(rollTimer);
-          setTimeout(function () { judgeEvent(ev, dice); }, 650);
+          gameClearInterval(rollTimer);
+          gameTimeout(function () { judgeEvent(ev, dice); }, 650);
         }
       }, 930 + i * 540);
     });
@@ -4338,6 +6324,10 @@
        停止位置の抽選と成功／失敗の判定は従来通り。 */
     var dur = 4275, start = null, lastTick = 0;
     function step(now) {
+      /* 判定の途中でタイトルに戻っていたら、カーソルも判定も
+         ここで止める（requestAnimationFrame は進行用タイマーの
+         対象外なので、ここで確認する） */
+      if (state.currentEvent !== ev || state.phase !== "judging") return;
       if (start === null) start = now;
       var p = Math.min(1, (now - start) / dur);
       var eased = 1 - Math.pow(1 - p, 3);  // だんだん遅くなる
@@ -4353,20 +6343,55 @@
         $("judgeLine").innerHTML = ok
           ? "<span class='ok'>成功</span>"
           : "<span class='ng'>失敗</span>";
-        setTimeout(function () { resolveEvent(ev, ok); }, 950);
+        gameTimeout(function () { resolveEvent(ev, ok); }, 950);
       }
     }
     /* 成功エリアが伸び終わってからカーソルを動かし始める */
-    setTimeout(function () { requestAnimationFrame(step); }, growMs);
+    gameTimeout(function () { requestAnimationFrame(step); }, growMs);
+  }
+
+  /* 海底洞窟の成功で出口の光に消えたマンボウを、真ん中に
+     戻して通常の姿に復帰させる（成功後のメッセージ切り替え・
+     クリア表示のタイミングで呼ぶ） */
+  function restoreManbouAfterCave(ev) {
+    if (ev.id !== "cave") return;
+    var mb = state.manbou;
+    mb.exitSwim = false;
+    mb.flip = false;
+    mb.alpha = 1;
+    mb.scaleMul = 1;
+    mb.x = MANBOU_CENTER_X;
+    mb.y = MANBOU_CENTER_Y;
   }
 
   function resolveEvent(ev, ok) {
+    /* 既にタイトルに戻ってプレイが破棄されていたら何もしない */
+    if (state.currentEvent !== ev) return;
     state.doneEventLaps[ev.lap] = true;
     ev.statKeys.forEach(function (key) { slotEls[key].root.classList.remove("highlight"); });
     if (ok) {
       state.hazard.mode = "leave";
       state.hazard.progress = 0;
-      if (ev.id === "orca" || ev.id === "current" || ev.id === "lost" || ev.id === "redtide") state.manbou.dash = 0.85;
+      if (ev.id === "orca" || ev.id === "current" || ev.id === "lost" || ev.id === "redtide" || ev.id === "oil" || ev.id === "cold" || ev.id === "thunder" || ev.id === "squid") state.manbou.dash = 0.85;
+      if (ev.id === "squid") {
+        // 力で振りほどいて、触手が引っ込む間に逃げる。
+        // 振りほどいた瞬間に墨と泡が舞う
+        burst(state.manbou.x + 16, state.manbou.y,
+              ["#38204e", "#7b4a9e", "#c9a3de", "#ffffff"], 26);
+      }
+      if (ev.id === "dolphin") {
+        // 群れの間を上下に泳いで、ぶつからずにすり抜ける
+        state.manbou.dodging = true;
+        state.manbou.dodgeT = 0;
+        gameTimeout(function () { state.manbou.dodging = false; }, 2600);
+      }
+      if (ev.id === "cave") {
+        // 正しい道（左の明るい出口）を選んで、光の中へ泳いで抜ける。
+        // 抜けた後は下の復帰処理で真ん中に戻す
+        state.manbou.exitSwim = true;
+        state.manbou.exitX = 28;
+        state.manbou.exitY = MANBOU_EVENT_Y;
+      }
       // 漁網の成功時はマンボウはその場にいて、網の方が右斜め上に引き上げられて去る
       if (ev.id === "jelly") { state.manbou.jellyEat = "jelly"; state.manbou.jellyT = 0; }
       burst(state.manbou.x - 10, state.manbou.y, ["#ffffff", "#bdeaff", "#ffd166"], 30);
@@ -4380,20 +6405,22 @@
         setFever(false);
         refreshHud();
         setPhase("clear");
-        setTimeout(function () {
+        gameTimeout(function () {
+          restoreManbouAfterCave(ev);
           setTextMode("message");
           textWindowEl.classList.remove("danger");
           setMessage("おとなになった！");
           setBgm("clear");   // クリア時は「ノリノリ海流」（クリア画面でもそのまま）
           sfx.clear();
           burst(state.manbou.x, state.manbou.y - 24, ["#ffd166", "#ff8a5c", "#5fd4e8", "#8fe3a8", "#ffffff"], 42);
-          setTimeout(showClear, 1100);
+          gameTimeout(showClear, 1100);
         }, 1500);
       } else {
         setPhase("resolving");
         setBgm("normal");   // イベント成功で「のんびり波」に戻る
         advanceLap();   // バーを0に戻して次の周へ（大きさは総ステータス連動のまま）
-        setTimeout(function () {
+        gameTimeout(function () {
+          restoreManbouAfterCave(ev);
           setTextMode("message");
           textWindowEl.classList.remove("danger");
           setMessage(WAIT_MSG);
@@ -4410,19 +6437,19 @@
       if (ev.id === "ship") {
         // 船が進んで巨大スクリューがマンボウに届くまで少し間を置き、
         // 轢かれた瞬間に回転しながら流され始める。その後オーバーレイ。
-        setTimeout(function () {
+        gameTimeout(function () {
           state.manbou.dead = true;
           state.manbou.runOver = true;
           state.shake = 12;
           burst(state.manbou.x, state.manbou.y, ["#ff8f8f", "#ffffff", "#bdeaff"], 30);
         }, 820);
-        setTimeout(showGameOver, 2450);
+        gameTimeout(showGameOver, 2450);
       } else if (ev.id === "current") {
         // 渦潮が巨大化してマンボウを巻き込み、グルグル回しながら
         // 流していく。その後オーバーレイ。
         state.hazard.tx = state.manbou.x;
         state.hazard.ty = state.manbou.y;
-        setTimeout(function () {
+        gameTimeout(function () {
           state.manbou.dead = true;
           state.manbou.swirl = true;
           state.manbou.swirlT = 0;
@@ -4430,77 +6457,141 @@
           state.shake = 10;
           burst(state.manbou.x, state.manbou.y, ["#ffffff", "#bdeaff", "#5fc3e8"], 30);
         }, 600);
-        setTimeout(showGameOver, 2650);
+        gameTimeout(showGameOver, 2650);
       } else if (ev.id === "hook") {
         // 餌に食いついて釣り針だけを飲み込み、その後糸に引かれて
         // ゆっくり釣り上げられていく（釣竿は引き込まない）。
         state.manbou.bite = true;
-        setTimeout(function () {
+        gameTimeout(function () {
           state.manbou.bite = false;
           state.manbou.gulp = true;
           burst(state.manbou.x - 24, state.manbou.y, ["#ffffff", "#bdeaff", "#f28bb4"], 18);
         }, HOOK_BITE_P * 1000);
-        setTimeout(function () {
+        gameTimeout(function () {
           state.manbou.gulp = false;
           state.manbou.reeled = true;
           state.manbou.reelT = 0;
           burst(state.manbou.x - 20, state.manbou.y, ["#ffffff", "#bdeaff"], 14);
         }, HOOK_LIFT_P * 1000);
-        setTimeout(function () {
+        gameTimeout(function () {
           state.manbou.dead = true;
           state.shake = 6;
         }, 3250);
-        setTimeout(showGameOver, 3650);
+        gameTimeout(showGameOver, 3650);
       } else if (ev.id === "lost") {
         // 暗い海の奥へ泳いでいって見えなくなる。その後オーバーレイ。
         state.manbou.lostAway = true;
-        setTimeout(function () { state.manbou.dead = true; }, 1900);
-        setTimeout(showGameOver, 2550);
+        gameTimeout(function () { state.manbou.dead = true; }, 1900);
+        gameTimeout(showGameOver, 2550);
       } else if (ev.id === "jelly") {
         // ビニール袋の方を食べてしまい、その後沈んでいく。
         state.manbou.jellyEat = "bag";
         state.manbou.jellyT = 0;
-        setTimeout(function () {
+        gameTimeout(function () {
           state.manbou.dead = true;
           state.shake = 8;
           burst(state.manbou.x - 16, state.manbou.y, ["#ff8f8f", "#ffffff", "#bdeaff"], 22);
         }, 1150);
-        setTimeout(showGameOver, 2400);
+        gameTimeout(showGameOver, 2400);
       } else if (ev.id === "redtide") {
         // 赤い海に飲まれて力尽き、赤い海の中で沈んでいく。その後オーバーレイ。
-        setTimeout(function () {
+        gameTimeout(function () {
           state.manbou.dead = true;
           state.shake = 8;
           burst(state.manbou.x, state.manbou.y, ["#ff8f8f", "#ffb59a", "#ffffff"], 26);
         }, 750);
-        setTimeout(showGameOver, 2600);
+        gameTimeout(showGameOver, 2600);
+      } else if (ev.id === "oil") {
+        // 油にまみれて真っ黒になり、そのまま沈んでいく。その後オーバーレイ。
+        gameTimeout(function () {
+          state.manbou.dead = true;
+          state.shake = 8;
+          burst(state.manbou.x, state.manbou.y, ["#23262e", "#ff8a8a", "#7dd8f2", "#ffd166"], 26);
+        }, 1150);
+        gameTimeout(showGameOver, 3000);
+      } else if (ev.id === "cave") {
+        // 間違った道（右の真っ暗な洞窟）を選んでしまい、暗闇に消える。
+        // その後オーバーレイ。
+        state.manbou.flip = true;
+        state.manbou.exitSwim = true;
+        state.manbou.exitX = 212;
+        state.manbou.exitY = MANBOU_EVENT_Y;
+        gameTimeout(showGameOver, 2400);
+      } else if (ev.id === "cold") {
+        // 冷たさに耐えられず凍りついて、氷の塊のまま沈んでいく。
+        // その後オーバーレイ。
+        gameTimeout(function () {
+          state.manbou.dead = true;
+          state.shake = 8;
+          burst(state.manbou.x, state.manbou.y, ["#ffffff", "#cdeffb", "#9fd8f2"], 26);
+        }, 1150);
+        gameTimeout(showGameOver, 3000);
+      } else if (ev.id === "thunder") {
+        // 稲妻が直撃して感電し、そのまま沈んでいく。その後オーバーレイ。
+        // 直撃の瞬間にバチバチッと放電音を重ねる
+        gameTimeout(function () {
+          state.manbou.dead = true;
+          state.shake = 14;
+          sfx.thunder();
+          burst(state.manbou.x, state.manbou.y, ["#ffd166", "#fff7d6", "#ffffff"], 32);
+        }, 380);
+        gameTimeout(showGameOver, 2600);
+      } else if (ev.id === "squid") {
+        // 締め付けられて力尽き、触手に掴まれたまま
+        // 画面の外へ引きずり込まれていく。その後オーバーレイ。
+        gameTimeout(function () {
+          state.manbou.dead = true;
+          state.manbou.grabbed = true;
+          state.manbou.grabbedT = 0;
+          state.shake = 10;
+          burst(state.manbou.x, state.manbou.y,
+                ["#7b4a9e", "#c9a3de", "#ffffff", "#bdeaff"], 26);
+        }, 600);
+        gameTimeout(showGameOver, 2900);
+      } else if (ev.id === "dolphin") {
+        // 群れの1匹がぶつかって、回転しながら吹っ飛んでいく。
+        // その後オーバーレイ。
+        gameTimeout(function () {
+          state.manbou.dead = true;
+          state.manbou.knocked = true;
+          state.manbou.knockT = 0;
+          state.manbou.knockVx = -168;
+          state.manbou.knockVy = -108;
+          state.shake = 12;
+          burst(state.manbou.x + 14, state.manbou.y,
+                ["#ffffff", "#bdeaff", "#ffd166"], 30);
+        }, 310);
+        gameTimeout(showGameOver, 2600);
       } else if (ev.id === "net") {
         // 網に絡まって包まれ、そのまま引き上げられていく。その後オーバーレイ。
-        setTimeout(function () {
+        gameTimeout(function () {
           state.manbou.netted = true;
           burst(state.manbou.x, state.manbou.y, ["#ffffff", "#e6efe4", "#bdeaff"], 22);
         }, 620);
-        setTimeout(function () {
+        gameTimeout(function () {
           state.manbou.dead = true;
           state.shake = 8;
         }, 1500);
-        setTimeout(showGameOver, 3200);
+        gameTimeout(showGameOver, 3200);
       } else {
-        setTimeout(function () {
+        gameTimeout(function () {
           state.manbou.dead = true;
           burst(state.manbou.x, state.manbou.y, ["#ff8f8f", "#ffffff", "#bdeaff"], 26);
         }, 420);
-        setTimeout(showGameOver, 1750);
+        gameTimeout(showGameOver, 1750);
       }
     }
   }
 
 
   /* タイトル画面下部の記録。ゲームオーバー／クリアのたびに
-     そのプレイの年齢・総ステータス・最高フィーバー継続と
-     比べて更新する（「もっと生きのこる！」で続けた場合は
+     そのプレイの年齢・総ステータス・最高フィーバー継続・
+     ベストフィーバーと比べて更新する（「もっと生きのこる！」で続けた場合は
      クリア時点で一度更新し、後のゲームオーバーでさらに
-     更新される）。記録がまだ無い時は0表示。
+     更新される）。表示は2段組み（上段「最高年齢／最高総
+     ステータス」、下段フィーバー系「最高フィーバー継続／
+     ベストフィーバー」）で、値が0の記録は表示しない
+     （全部0なら記録表示なし。renderRecords 参照）。
      記録は localStorage に保存し、最初に開いた時に読み込むので、
      閉じて開き直しても残る。保存先が使えない環境（プライベート
      モード等で例外になる場合）では、その場の表示だけは従来通り
@@ -4511,7 +6602,7 @@
     return isFinite(n) && n > 0 ? n : 0;
   }
   function loadRecords() {
-    var records = { years: 0, total: 0, fever: 0 };
+    var records = { years: 0, total: 0, fever: 0, bestFever: 0 };
     try {
       var raw = window.localStorage.getItem(RECORDS_KEY);
       if (!raw) return records;
@@ -4520,6 +6611,7 @@
       records.years = sanitizeRecord(parsed.years);
       records.total = sanitizeRecord(parsed.total);
       records.fever = sanitizeRecord(parsed.fever);
+      records.bestFever = sanitizeRecord(parsed.bestFever);
     } catch (e) { /* 保存先が使えない時は0から始める */ }
     return records;
   }
@@ -4539,13 +6631,47 @@
     bestRecords.years = Math.max(bestRecords.years, currentAge());
     bestRecords.total = Math.max(bestRecords.total, totalStats());
     bestRecords.fever = Math.max(bestRecords.fever, state.maxFeverSpinCount);
+    bestRecords.bestFever = Math.max(bestRecords.bestFever, state.bestFeverGain);
     saveRecords();
     renderRecords();
   }
+  /* 記録の表示：2段組み（上段「最高年齢／最高総ステータス」、
+     下段フィーバー系「最高フィーバー継続／ベストフィーバー」）で、
+     値が0の記録は隠す。段の両方が0なら段ごと、全部0なら
+     枠ごと隠す。「タップしてスタート！」の位置は記録の
+     有無・段数によらず固定（CSS の .title-start 参照） */
   function renderRecords() {
     $("recordYears").textContent = bestRecords.years + "歳";
     $("recordTotal").textContent = bestRecords.total;
     $("recordFever").textContent = bestRecords.fever;
+    $("recordBestFever").textContent = "+" + bestRecords.bestFever;
+    $("recordYearsBox").hidden = bestRecords.years <= 0;
+    $("recordTotalBox").hidden = bestRecords.total <= 0;
+    $("recordFeverBox").hidden = bestRecords.fever <= 0;
+    $("recordBestFeverBox").hidden = bestRecords.bestFever <= 0;
+    var upperVisible = bestRecords.years > 0 || bestRecords.total > 0;
+    var lowerVisible = bestRecords.fever > 0 || bestRecords.bestFever > 0;
+    $("recordRowUpper").hidden = !upperVisible;
+    $("recordRowLower").hidden = !lowerVisible;
+    $("titleRecords").hidden = !upperVisible && !lowerVisible;
+  }
+  /* タイトル画面のオプション「記録をリセット」（確認の「はい」で
+     呼ばれる）。最高年齢・最高総ステータス・最高フィーバー
+     継続数・ベストフィーバーをすべて0に戻して保存し、
+     表示も更新する。マンボウの名前もデフォルト名「名もなきマンボウ」に
+     戻して保存し、入力欄の表示（薄い表示）も左上の表示も
+     合わせて更新する。
+     音量設定は別の保存先なのでそのまま残る。 */
+  function resetRecords() {
+    bestRecords = { years: 0, total: 0, fever: 0, bestFever: 0 };
+    saveRecords();
+    renderRecords();
+    manbouName = DEFAULT_MANBOU_NAME;
+    saveManbouName();
+    var nameInput = $("manbouNameInput");
+    if (nameInput) nameInput.value = manbouName;
+    refreshManbouNameAppearance();
+    refreshHud();
   }
   function fillStats(el) {
     el.innerHTML = "";
@@ -4558,7 +6684,7 @@
     });
   }
   /* 生きのこった年齢を結果画面に出す（ゲームオーバー・クリア共通）。
-     段階表示と同じ年齢（currentAge）で、1周目で失敗したら
+     左上の表示と同じ年齢（currentAge）で、1周目で失敗したら
      「0歳まで生きのこった！」、10周クリアで「10歳まで生きのこった！」 */
   function fillYears() {
     $("resultYears").innerHTML = "<b>" + currentAge() + "</b>歳まで生きのこった！";
@@ -4571,24 +6697,45 @@
     totalEl.innerHTML = "総ステータス <b>" + total + "</b>";
     totalEl.classList.add("show");
   }
-  /* 最高フィーバー継続を総ステータスの下に出す
-     （ゲームオーバー・クリア共通）。1回のフィーバーで回した
-     回数（突入したスピンを含む）の、このプレイでの最大。
-     フィーバーに一度も入らなかったプレイ（最大0）では
-     表示しない。「もっと生きのこる！」で続けた場合は
-     そのまま累積し、最大は更新され続ける（消えるのは
-     リトライの resetState の時だけ）。 */
+  /* 最高フィーバー継続とベストフィーバーを総ステータスの下に
+     出す（ゲームオーバー・クリア共通）。最高フィーバー継続は
+     1回のフィーバーで回した回数（突入したスピンを含む）の、
+     ベストフィーバーは1回のフィーバーで増えたステータス
+     合計の、それぞれこのプレイでの最大。フィーバーに一度も
+     入らなかったプレイ（継続最大0）ではどちらも表示しない。
+     「もっと生きのこる！」で続けた場合はそのまま累積し、
+     最大は更新され続ける（消えるのはリトライの resetState の
+     時だけ）。 */
   function fillFeverMax() {
     var feverEl = $("resultFever");
+    var bestEl = $("resultBestFever");
     if (state.maxFeverSpinCount > 0) {
       feverEl.innerHTML = "最高フィーバー継続 <b>" + state.maxFeverSpinCount + "</b>";
       feverEl.classList.add("show");
+      bestEl.innerHTML = "ベストフィーバー <b>+" + state.bestFeverGain + "</b>";
+      bestEl.classList.add("show");
     } else {
       feverEl.innerHTML = "";
       feverEl.classList.remove("show");
+      bestEl.innerHTML = "";
+      bestEl.classList.remove("show");
     }
   }
+  /* Xでつぶやくリンクの投稿文を作る（クリア・ゲームオーバー共通）。
+     名前と生きのこった年齢を入れて、公開版のURLを付ける。
+     総ステータスは入れない。クリア時は「おとなになった！」を
+     足して文面を変える。タップすると投稿文が入った状態で
+     Xの投稿画面が開く（intent URL） */
+  function updateShareLink(isClear) {
+    var text = "『生きのこれ！マンボウ！』\n" + manbouName + "が" +
+      currentAge() + "歳まで生きのこった！" +
+      (isClear ? "おとなになった！" : "") +
+      "\nhttps://y2751ejdnskeuxb-cloud.github.io/ikinokore-manbou/";
+    $("shareX").href =
+      "https://twitter.com/intent/tweet?text=" + encodeURIComponent(text);
+  }
   function showClear() {
+    if (state.phase !== "clear") return;   // タイトルに戻っていたら出さない
     setFever(false);   // フィーバーと確率は初期値にリセット
     setBgm("clear");   // クリア画面は「ノリノリ海流」（再生中ならそのまま）
     updateRecords();   // タイトル画面の記録を更新
@@ -4599,6 +6746,7 @@
     fillStats($("resultStats"));
     fillTotal();
     fillFeverMax();
+    updateShareLink(true);
     /* クリア時のみ、「もういっかい」の上に
        「もっと生きのこる！」ボタンを出す */
     $("continueBtn").classList.add("show");
@@ -4606,6 +6754,7 @@
     $("overlay").classList.add("show");
   }
   function showGameOver() {
+    if (state.phase !== "over") return;   // タイトルに戻っていたら出さない
     setFever(false);   // フィーバーと確率は初期値にリセット
     setBgm("gameover");   // ゲームオーバー画面で「深海の鼓動」に切り替え
                           // （失敗演出の間は「迫る影」のまま）
@@ -4617,13 +6766,14 @@
     fillStats($("resultStats"));
     fillTotal();
     fillFeverMax();
+    updateShareLink(false);
     /* ゲームオーバー時は「もっと生きのこる！」を出さない */
     $("continueBtn").classList.remove("show");
     $("overlay").classList.remove("peek");
     $("overlay").classList.add("show");
   }
   /* 「もっと生きのこる！」：クリア画面を閉じて、ステータス・
-     サイズ・段階表示（おとな）はそのままに次の周（11周目）から
+     サイズ・名前表示はそのままに次の周（11周目）から
      続きを遊ぶ。成長度バーは0に戻り、通常の周回
      （ルーレット→満タンで「ピンチの予感…」→タップでイベント）になる。
      以後はゲームオーバーになるまで無制限に継続し、
@@ -4639,6 +6789,8 @@
     mb.dead = false; mb.dash = 0; mb.spin = 0; mb.runOver = false;
     mb.swirl = false; mb.bite = false; mb.gulp = false;
     mb.reeled = false; mb.netted = false; mb.lostAway = false; mb.jellyEat = null;
+    mb.oiled = 0; mb.flip = false; mb.exitSwim = false;
+    mb.grabbed = false; mb.knocked = false; mb.dodging = false;
     mb.alpha = 1; mb.scaleMul = 1;
     STAT_DEFS.forEach(function (def) {
       slotEls[def.key].root.classList.remove("highlight");
@@ -4646,7 +6798,7 @@
     setTextMode("message");
     textWindowEl.classList.remove("danger");
     setBgm("normal");   // 「もっと生きのこる！」で「のんびり波」に戻る
-    advanceLap();   // 次の周へ（バー0、段階表示は「おとな」のまま）
+    advanceLap();   // 次の周へ（バー0、名前表示はそのまま）
     setMessage(WAIT_MSG);
     setPhase("idle");
   }
@@ -4660,13 +6812,17 @@
      リセットしない） */
   var awaitingFirstTap = true;
   /* タイトル画面を表示する（最初に開いた時と、ゲームオーバー／
-     クリア画面で「もういっかい」を押した時）。登場アニメは
+     クリア画面で「もういっかい」を押した時と、ゲーム中の
+     オプションで「タイトルにもどる」を選んだ時）。登場アニメは
      毎回最初から流し、記録は最新の値を出す。
      「TAP TO START」の被せは最初に開いた時だけ出す。 */
   function showTitle() {
     renderRecords();
     var overlay = $("titleOverlay");
     overlay.hidden = false;
+    var nameInput = $("manbouNameInput");
+    if (document.activeElement !== nameInput) nameInput.value = manbouName;
+    refreshManbouNameAppearance();
     overlay.classList.remove("play");
     void overlay.offsetWidth;   // 登場アニメを最初から流す
     overlay.classList.add("play");
@@ -4677,7 +6833,13 @@
     overlay.setAttribute("aria-label", awaitingFirstTap
       ? "タップしてタイトルBGMをはじめる"
       : "タップしてゲームをはじめる");
+    /* 最初の「TAP TO START」を被せている間は、被せが最前面で
+       タップを受け取るのに加えて、名前欄とオプションボタンを
+       inert にしてキー操作でも触れないようにする。
+       被せが無いタイトル（「もういっかい」後など）では外す */
+    $("titleNameBox").inert = awaitingFirstTap;
     $("titleOptionBtn").hidden = false;
+    $("titleOptionBtn").inert = awaitingFirstTap;
     state.titleElapsed = 0;
     setPhase("title");
   }
@@ -4685,12 +6847,16 @@
      このタップ自体ではルーレットは回らない。 */
   function startFromTitle() {
     if (state.phase !== "title") return;
+    commitManbouNameInput();   // 入力途中の名前も確定してから始める
+    $("manbouNameInput").blur();
     $("titleOverlay").hidden = true;
     $("titleOverlay").classList.remove("play");
     $("titleOptionBtn").hidden = true;
     setPhase("idle");
   }
   function resetGame() {
+    clearGameTimers();   // 回転中・判定の途中でも古いプレイの処理を止める
+    setSceneDim(0);      // 前演出の暗転が残らないように戻す
     setBgmDucked(false);   // 前演出・「ピンチの予感…」のBGM半分が残らないように戻す
     resetState();
     setFever(false);
@@ -4714,6 +6880,8 @@
     $("resultTotal").classList.remove("show");
     $("resultFever").innerHTML = "";
     $("resultFever").classList.remove("show");
+    $("resultBestFever").innerHTML = "";
+    $("resultBestFever").classList.remove("show");
     $("continueBtn").classList.remove("show");
     $("overlay").classList.remove("show", "peek");
     diceEls.forEach(function (el) { drawDie(el, 1); el.classList.remove("rolling", "landed"); });
@@ -4721,8 +6889,23 @@
     refreshTappable();
   }
 
-  /* 前演出の待機中と「ピンチの予感…」の待機中は、画面の
-     どこをタップしても次に進む（前演出は突入判定へ、
+  /* ゲーム中のオプション「タイトルにもどる」（確認の「はい」で
+     呼ばれる）。今のプレイを破棄して初期状態に戻し、タイトル
+     画面へ戻る（「もういっかい」と同じ戻り方。記録・音量設定は
+     そのまま）。回転中・フィーバー前演出の待機中・イベントの
+     途中でも、resetGame が進行用タイマーと暗転・BGMの
+     ダッキングを止めてから戻すので、古い処理は走らない。
+     BGMはタイトルの「のんびり波」に切り替える（フィーバー・
+     イベント等の曲が流れていた場合も含む）。 */
+  function returnToTitle() {
+    resetGame();
+    showTitle();
+    setBgm("normal");
+  }
+
+  /* 前演出の待機中とフィーバー終了画面の待機中と
+     「ピンチの予感…」の待機中は、画面のどこをタップしても
+     次に進む（前演出は突入判定へ、終了画面は控えた次の状態へ、
      「ピンチの予感…」はイベントへ）。
      オプションボタンとオプションメニューだけは音量調整を優先し、
      進まない（メニューを開いている間の操作や、外側タップで
@@ -4734,11 +6917,13 @@
      進んだ瞬間に phase が待機状態から離れるので、連打でも
      二重に判定・回転・イベント開始しない。 */
   document.addEventListener("click", function (e) {
-    if (state.phase !== "feverWait" && state.phase !== "eventWait") return;
+    if (state.phase !== "feverWait" && state.phase !== "eventWait" &&
+        state.phase !== "feverEndWait") return;
     if (e.target.closest && e.target.closest("#optionBtn, #titleOptionBtn, #optionOverlay")) return;
     e.stopPropagation();
     ensureAudio();
     if (state.phase === "feverWait") resolveFeverWait();
+    else if (state.phase === "feverEndWait") resolveFeverEndWait();
     else resolveEventWait();
   }, true);
   slotsEl.addEventListener("click", function () {
@@ -4751,6 +6936,7 @@
       ensureAudio();
       if (state.phase === "idle") spinSlots();
       else if (state.phase === "feverWait") resolveFeverWait();
+      else if (state.phase === "feverEndWait") resolveFeverEndWait();
       else if (state.phase === "eventWait") resolveEventWait();
     }
   });
@@ -4788,7 +6974,7 @@
      消している間もオーバーレイが透明のまま画面を覆うので、
      ルーレット等のゲーム操作は受け付けない。 */
   $("overlay").addEventListener("click", function (e) {
-    if (e.target.closest && e.target.closest("button")) return;
+    if (e.target.closest && e.target.closest("button, a")) return;
     var overlay = $("overlay");
     if (overlay.classList.contains("peek")) {
       ensureAudio();
@@ -4836,6 +7022,9 @@
       window.setTimeout(function () { gate.hidden = true; }, 260);
       $("titleOverlay").classList.remove("gated");
       $("titleOverlay").setAttribute("aria-label", "タップしてゲームをはじめる");
+      /* 被せを解除したら、名前欄とオプションボタンは従来通り使える */
+      $("titleNameBox").inert = false;
+      $("titleOptionBtn").inert = false;
       ensureAudio().then(function () { setBgm("normal"); });
       return;   // タイトル画面のまま。次のタップでゲーム開始
     }
@@ -4845,6 +7034,51 @@
     ensureAudio().then(function () { setBgm("normal"); sfx.growth(0.14); });
     startFromTitle();
   }
+  /* 名前入力欄：タップやキー入力ではゲームを開始しない
+     （タイトル画面への伝播を止める）。入力のたびに名前を
+     保存して左上の表示へ反映し、文字の濃さもデフォルト名か
+     どうかで切り替える。欄から離れた時・Enterで確定する
+     （空欄ならデフォルト名に戻る）。Escapeでは
+     入力前の名前に戻す */
+  var manbouNameInput = $("manbouNameInput");
+  manbouNameInput.value = manbouName;
+  refreshManbouNameAppearance();
+  $("titleNameBox").addEventListener("click", function (e) {
+    e.stopPropagation();
+  });
+  manbouNameInput.addEventListener("keydown", function (e) {
+    e.stopPropagation();
+    if (e.key === "Enter") {
+      e.preventDefault();
+      commitManbouNameInput();
+      manbouNameInput.blur();
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      manbouNameInput.value = manbouName;
+      refreshManbouNameAppearance();
+      manbouNameInput.blur();
+    }
+  });
+  manbouNameInput.addEventListener("input", function () {
+    var chars = Array.from(manbouNameInput.value);
+    if (chars.length > MANBOU_NAME_MAX_LENGTH) {
+      manbouNameInput.value = chars.slice(0, MANBOU_NAME_MAX_LENGTH).join("");
+    }
+    var trimmed = manbouNameInput.value.trim();
+    if (trimmed) {
+      manbouName = sanitizeManbouName(trimmed);
+      saveManbouName();
+      refreshHud();
+    }
+    refreshManbouNameAppearance();
+  });
+  manbouNameInput.addEventListener("blur", commitManbouNameInput);
+  /* 最初の「TAP TO START」の被せはタイトル画面の外側・最前面に
+     あるので、被せている間のタップはタイトル画面ではなく
+     被せ自体が受け取る（名前欄やオプションボタンの上でも同じ）。
+     解除のフェード中は被せがタップを通すので、続けてタップすると
+     タイトル画面が受け取ってゲーム開始になる */
+  $("tapToStart").addEventListener("click", handleTitleTap);
   $("titleOverlay").addEventListener("click", handleTitleTap);
   $("titleOverlay").addEventListener("keydown", function (e) {
     if (e.key === "Enter" || e.key === " ") {
