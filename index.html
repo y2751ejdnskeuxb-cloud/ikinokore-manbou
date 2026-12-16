@@ -396,14 +396,19 @@
      最初の「TAP TO START」の被せ（z-index 60）が前面に来るので、
      被せている間は名前欄にも触れず、被せを解除した後に
      編集できる。欄のタップではゲームが始まらない
-     （JS側で伝播を止める） */
+     （JS側で伝播を止める）。
+     タップ判定は見た目より大きく取る：欄の周囲に透明な
+     余白（上下20px・左右28px）を付け、その分だけ幅と
+     上位置をずらして入力欄自体の見た目・位置は変えない。
+     余白部分をタップした時も JS 側で入力欄にフォーカスする */
   .title-name {
-    position: absolute; left: 50%; top: 28%; z-index: 4;
+    position: absolute; left: 50%; top: calc(28% - 20px); z-index: 4;
     transform: translateX(-50%);
     font-size: 17px;
-    width: calc(10em + 24px);
-    max-width: calc(100% - 16px);
-    cursor: default;
+    width: calc(10em + 24px + 56px);
+    max-width: calc(100% + 40px);
+    padding: 20px 28px;
+    cursor: text;
   }
   .title-name input {
     width: 100%; box-sizing: border-box;
@@ -919,7 +924,7 @@
     -webkit-appearance: none; appearance: none;
     width: 100%; height: 32px; margin: 0;
     background: transparent; cursor: pointer;
-    --fill: 80%;
+    --fill: 70%;
   }
   .option-slider::-webkit-slider-runnable-track {
     height: 12px;
@@ -1136,16 +1141,16 @@
     <div class="option-row">
       <div class="option-row-head">
         <label for="bgmVolume">BGM</label>
-        <span class="option-value" id="bgmVolumeValue">80%</span>
+        <span class="option-value" id="bgmVolumeValue">70%</span>
       </div>
-      <input class="option-slider" id="bgmVolume" type="range" min="0" max="100" step="1" value="80" aria-label="BGMの音量">
+      <input class="option-slider" id="bgmVolume" type="range" min="0" max="100" step="1" value="70" aria-label="BGMの音量">
     </div>
     <div class="option-row">
       <div class="option-row-head">
         <label for="sfxVolume">効果音</label>
-        <span class="option-value" id="sfxVolumeValue">80%</span>
+        <span class="option-value" id="sfxVolumeValue">70%</span>
       </div>
-      <input class="option-slider" id="sfxVolume" type="range" min="0" max="100" step="1" value="80" aria-label="効果音の音量">
+      <input class="option-slider" id="sfxVolume" type="range" min="0" max="100" step="1" value="70" aria-label="効果音の音量">
     </div>
     <button class="option-action-btn" id="optionActionBtn" aria-expanded="false" aria-controls="optionConfirm">タイトルにもどる</button>
     <div class="option-confirm" id="optionConfirm" hidden>
@@ -2040,7 +2045,7 @@
 
   /* ================= 音 (Web Audio 合成) =================
      BGMと効果音は別々の音量で管理する。audioVolumes.bgm /
-     audioVolumes.sfx（どちらも0〜1、既定0.8＝80%）がそれぞれの
+     audioVolumes.sfx（どちらも0〜1、既定0.7＝70%）がそれぞれの
      音量で、実際の出力は bgmGain / sfxGain の2つのゲインを通る。
      効果音だけはゲインに SFX_VOLUME_SCALE（1.25）を掛けるので、
      80%の時に従来の100%と同じ大きさになり、100%では
@@ -2066,7 +2071,7 @@
      BGMなら約50%）を半分にし、タップしてイベントに進んだら
      イベントBGM「迫る影」が通常音量（約70%）で流れる。 */
   var AUDIO_VOLUMES_KEY = "manbouyu-cheng:audio-volumes:v1";
-  var DEFAULT_VOLUME = 0.8;        // BGM・効果音とも既定は80%
+  var DEFAULT_VOLUME = 0.7;        // BGM・効果音とも既定は70%
   var SFX_VOLUME_SCALE = 1.25;     // 効果音80%＝従来の100%の大きさ
   function sanitizeVolume(value) {
     if (value === null || value === undefined || value === "") return DEFAULT_VOLUME;
@@ -2203,15 +2208,21 @@
     /* リールが止まって+の値が出た時の音。+4までは従来通りで、
        +5以上（フィーバー中・魚の目・魚の回り直し・虹色魚の+10で
        出る）は最終案セットA（キラキラ上昇音）の plusSparkle に
-       置き換える */
-    stop:    function (n) {
-      if (n >= 5) { sfx.plusSparkle(n); return; }
-      tone(520 + n * 160, 0.1, "square", 0.055); tone(1040 + n * 320, 0.12, "triangle", 0.05, 0.02);
+       置き換える。volScale は音量の倍率で、通常時の停止音だけ
+       呼び出し側で0.75を渡して少し小さくし、フィーバー時は
+       省略時（1倍）のままにする */
+    stop:    function (n, volScale) {
+      var scale = volScale || 1;
+      if (n >= 5) { sfx.plusSparkle(n, scale); return; }
+      tone(520 + n * 160, 0.1, "square", 0.055 * scale); tone(1040 + n * 320, 0.12, "triangle", 0.05 * scale, 0.02);
     },
     /* +5以上の派手な音（最終案：セットA キラキラ上昇音）。
        三角波の上昇音にオクターブ上のきらめきを重ね、
-       +5→+6→虹色魚の+10の順に長く・派手になる */
-    plusSparkle: function (n) {
+       +5→+6→虹色魚の+10の順に長く・派手になる。
+       volScale は stop と同じ音量の倍率（通常時の魚の目・
+       魚の回り直しで出た+5だけ0.75倍、フィーバー時は1倍） */
+    plusSparkle: function (n, volScale) {
+      var scale = volScale || 1;
       var runs = {
         5: [1319, 1568, 2093],
         6: [1319, 1568, 2093, 2637],
@@ -2219,18 +2230,18 @@
       };
       var notes = runs[n] || runs[5];
       notes.forEach(function (f, i) {
-        tone(f, 0.16, "triangle", 0.075, i * 0.06);
-        if (f <= 2093) tone(f * 2, 0.1, "sine", 0.032, i * 0.06 + 0.02);
+        tone(f, 0.16, "triangle", 0.075 * scale, i * 0.06);
+        if (f <= 2093) tone(f * 2, 0.1, "sine", 0.032 * scale, i * 0.06 + 0.02);
       });
       var end = notes.length * 0.06;
       if (n === 5) {
-        tone(2637, 0.26, "sine", 0.055, end);
-        tone(2093, 0.26, "triangle", 0.05, end);
+        tone(2637, 0.26, "sine", 0.055 * scale, end);
+        tone(2093, 0.26, "triangle", 0.05 * scale, end);
       } else {
         [2093, 2637, 3136].forEach(function (f) {
-          tone(f, n >= 10 ? 0.46 : 0.32, "triangle", 0.045, end);
+          tone(f, n >= 10 ? 0.46 : 0.32, "triangle", 0.045 * scale, end);
         });
-        tone(4186, n >= 10 ? 0.4 : 0.26, "sine", 0.03, end + 0.03);
+        tone(4186, n >= 10 ? 0.4 : 0.26, "sine", 0.03 * scale, end + 0.03);
       }
     },
     /* ルーレットが回り終わった後の音。vol を渡すとその音量で鳴る
@@ -2357,17 +2368,13 @@
                [0,1],[77,1],[0,1],[81,1],[84,1],[0,1],[81,2],
                [83,1],[0,1],[79,1],[74,1],[76,2],[74,2]] }
   };
-  /* ドラムパターン（1小節=16分音符16ステップ）。
-     hat は [ステップ, 音量] の並び */
+  /* ドラムパターン（1小節=16分音符16ステップ）。キックとスネアのみ */
   var BGM_DRUMS = {
-    none:  { kick: [], snare: [], hat: [] },
-    drive: { kick: [0, 4, 8, 12], snare: [4, 12],
-             hat: [[0, .011], [2, .02], [4, .011], [6, .02], [8, .011], [10, .02], [12, .011], [14, .02]] },
-    funk:  { kick: [0, 6, 8, 14], snare: [4, 12],
-             hat: [[0, .011], [2, .018], [4, .011], [6, .018], [8, .011], [10, .018], [12, .011], [14, .018]] },
-    pulse: { kick: [0, 8], snare: [],
-             hat: [[0, .014], [2, .007], [4, .014], [6, .007], [8, .014], [10, .007], [12, .014], [14, .007]] },
-    heart: { kick: [0, 3, 8, 11], snare: [], hat: [] }
+    none:  { kick: [], snare: [] },
+    drive: { kick: [0, 4, 8, 12], snare: [4, 12] },
+    funk:  { kick: [0, 6, 8, 14], snare: [4, 12] },
+    pulse: { kick: [0, 8], snare: [] },
+    heart: { kick: [0, 3, 8, 11], snare: [] }
   };
   var BGM_STEPS = 64;   // 4小節 × 16分音符16ステップ
   var bgmTimer = null, bgmEvents = null, bgmStep = 0, bgmNextTime = 0, bgmStepDur = 0.15;
@@ -2426,7 +2433,6 @@
       // ドラム
       drums.kick.forEach(function (s) { steps[base + s].push({ kind: "kick" }); });
       drums.snare.forEach(function (s) { steps[base + s].push({ kind: "snare" }); });
-      drums.hat.forEach(function (h) { steps[base + h[0]].push({ kind: "hat", vol: h[1] }); });
     }
     return steps;
   }
@@ -2485,8 +2491,6 @@
     } else if (ev.kind === "snare") {
       bgmNoise(0.11, 0.045, delay, "bandpass", 1800);
       bgmNote(196, 0.06, "triangle", 0.025, delay);
-    } else if (ev.kind === "hat") {
-      bgmNoise(0.035, ev.vol, delay, "highpass", 7500);
     }
   }
   /* 先読みスケジューラ: 少し先のステップまで予約してループさせる。
@@ -5802,7 +5806,8 @@
           }
         }
         refreshStats(gain > 0 ? def.key : null);
-        sfx.stop(gain);
+        /* 停止音は通常時だけ少し小さく（0.75倍）、フィーバー時は従来通り */
+        sfx.stop(gain, feverSpin ? 1 : 0.75);
         if (i === STAT_DEFS.length - 1) {
           gameClearInterval(tickTimer);
           var fishIdx = [], rainbowIdx = [];
@@ -5864,7 +5869,8 @@
         results[idx] = v;   // afterSpin 側の判定用に最終結果へ差し替える
         state.stats[def.key] += v;
         refreshStats(v > 0 ? def.key : null);
-        sfx.stop(v);
+        /* 魚の回り直しも通常時の停止音として少し小さく（0.75倍） */
+        sfx.stop(v, 0.75);
         if (k === fishIdx.length - 1) {
           gameClearInterval(tickTimer);
           gameTimeout(function () { afterSpin(false, results, growthGain, spinId); }, 420);
@@ -5926,6 +5932,7 @@
           state.bestFeverGain = state.feverTotalGain;   // ベストフィーバー更新
         }
         refreshStats(def.key);
+        /* 虹色魚の回り直しはフィーバー中の停止音なので従来通りの音量 */
         sfx.stop(gain);
         if (k === rainbowIdx.length - 1) {
           gameClearInterval(tickTimer);
@@ -6319,10 +6326,11 @@
     $("judgeLine").innerHTML = "判定中…";
     var total = 400 + target;              // 2往復してから判定位置で停止
     /* カーソルが往復しながら減速して止まるまでの時間は
-       従来約2.85秒の約1.5倍＝約4.3秒（4275ms）で、
+       毎回3.5〜5.0秒の範囲でランダムに決める（従来は約4.3秒固定）。
        成功エリアの伸長が終わってカーソルが動き出してから数える。
-       停止位置の抽選と成功／失敗の判定は従来通り。 */
-    var dur = 4275, start = null, lastTick = 0;
+       停止位置の抽選と成功／失敗の判定は従来通りで、
+       時間のランダム化は成功確率には影響しない。 */
+    var dur = 3500 + Math.random() * 1500, start = null, lastTick = 0;
     function step(now) {
       /* 判定の途中でタイトルに戻っていたら、カーソルも判定も
          ここで止める（requestAnimationFrame は進行用タイマーの
@@ -7045,6 +7053,10 @@
   refreshManbouNameAppearance();
   $("titleNameBox").addEventListener("click", function (e) {
     e.stopPropagation();
+    /* 入力欄の周囲の透明なタップ判定（.title-name の余白）を
+       タップした時も、入力欄自体をタップした時と同じく
+       編集できるようフォーカスする */
+    if (e.target !== manbouNameInput) manbouNameInput.focus();
   });
   manbouNameInput.addEventListener("keydown", function (e) {
     e.stopPropagation();
