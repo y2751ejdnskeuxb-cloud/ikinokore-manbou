@@ -2075,9 +2075,14 @@
      BGMなら約50%）を半分にし、タップしてイベントに進んだら
      イベントBGM「迫る影」が通常音量（約70%）で流れる。
      タブが非表示になったりアプリを切り替えたりしたら、
-     BGM・効果音ともミュートして AudioContext 自体も止める
-     （audioMutedByVisibility）。スライダーの値は変えないので、
-     戻ってきたら元の音量でそのまま再開する。 */
+     BGM・効果音ともゲインを0にしてミュートする
+     （audioMutedByVisibility。AudioContext 自体は
+     止めない。止めると iPhoneで戻れなくなることが
+     あるため）。スライダーの値は変えないので、
+     戻ってきたら元の音量でそのまま再開する。
+     戻ってきた時・タップした時には音が本当に動いて
+     いるか確認し、止まっていたら AudioContext を
+     作り直して再開する（scheduleAudioHealthCheck）。 */
   var AUDIO_VOLUMES_KEY = "manbouyu-cheng:audio-volumes:v1";
   var DEFAULT_VOLUME = 0.7;        // BGM・効果音とも既定は70%
   var SFX_VOLUME_SCALE = 1.25;     // 効果音80%＝従来の100%の大きさ
@@ -2125,7 +2130,44 @@
      bgmGain / sfxGain の出力がどちらも0になり、新しい音も
      鳴らさない。スライダーの値（audioVolumes）自体は
      変えないので、表示に戻れば元の音量で再開する */
-  var audioMutedByVisibility = document.hidden || document.visibilityState === "hidden";
+  function isDocumentHidden() {
+    return document.hidden || document.visibilityState === "hidden";
+  }
+  var audioMutedByVisibility = isDocumentHidden();
+  /* 離れて戻ってきた時は、音量をいきなり元の大きさに
+     戻さず、0からじわっと大きくする（フェードイン）。
+     audioFadeInPending は「次に音量を入れる時に
+     フェードインを始める」印で、ミュートが解けた時に
+     立てる。始めたら audioFadeInEndTime（AudioContext
+     の時刻）まで直線的に上げていく。フェードイン中に
+     音量の入れ直し（再開処理やスライダー等）が来ても、
+     残り時間で目標の音量へ寄せ直すだけにして、
+     最初に戻したり途中で跳ね上げたりしない */
+  var AUDIO_FADE_IN_SECONDS = 1.5;
+  var audioFadeInPending = false;
+  var audioFadeInEndTime = null;
+  /* フェードインで向かっている目標の音量。同じ目標で
+     入れ直しが来たら予約を触らず、そのまま上げ続ける */
+  var audioFadeInTargets = null;
+  /* 離れる時も、音量をいきなり0にせず滑らかに消す
+     （フェードアウト）。フェードインより短めにして、
+     離れた先で長く鳴り続けないようにする。仕組みは
+     フェードインと対で、ミュートになった時に pending を
+     立て、audioFadeOutEndTime まで直線的に下げていく。
+     フェードアウトの途中で戻ってきたら、0まで落とさず
+     その時の音量からフェードインへつなぐ */
+  var AUDIO_FADE_OUT_SECONDS = 0.6;
+  var audioFadeOutPending = false;
+  var audioFadeOutEndTime = null;
+  var audioFadeOutTargets = null;
+  /* ミュートになった実時刻（壁時計）。離れている間に
+     iPhone側で AudioContext が止まると currentTime が
+     進まず、フェードアウトが途中で止まったままになる。
+     そのまま戻ると音量が下がりきらないうちにいきなり
+     鳴ってしまうので、実時間でフェードアウトの長さ以上
+     離れていたら「消えきった」ものとして、戻る時は
+     0からフェードインし直す判定に使う */
+  var audioMutedAtWallTime = null;
   function bgmOutputVolume() {
     var sceneFactor = bgmScene === "fever" ? 1 : BGM_NON_FEVER_FACTOR;
     return audioVolumes.bgm * sceneFactor * (bgmDucked ? BGM_DUCK_FACTOR : 1);
@@ -2138,58 +2180,436 @@
     if (!audioCtx) return;
     var t = audioCtx.currentTime;
     var muteFactor = audioMutedByVisibility ? 0 : 1;
-    if (bgmGain) bgmGain.gain.setTargetAtTime(bgmOutputVolume() * muteFactor, t, 0.01);
-    if (sfxGain) sfxGain.gain.setTargetAtTime(audioVolumes.sfx * SFX_VOLUME_SCALE * muteFactor, t, 0.01);
+    var bgmTarget = bgmOutputVolume() * muteFactor;
+    var sfxTarget = audioVolumes.sfx * SFX_VOLUME_SCALE * muteFactor;
+    /* フェードの残り時間を決める。ミュートになった直後
+       （pending）は今の音量から滑らかに0へ下げていき、
+       ミュートが解けた直後（pending）は0から上げ始める。
+       どちらも途中で入れ直しが来たら、残り時間で目標へ
+       寄せ直すだけで、最初に戻したり跳ねさせたりしない。
+       AudioContext が止まっている間は currentTime が
+       進まないので、再開するまでフェードも始まらず、
+       音が出始める時に合わせてじわっと大きくなる */
+    var fadeRemaining = 0;
+    var fadeFromZero = false;
+    var fadeTargets = null;
+    if (audioMutedByVisibility) {
+      audioFadeInPending = false;
+      audioFadeInEndTime = null;
+      audioFadeInTargets = null;
+      if (audioFadeOutPending) {
+        audioFadeOutPending = false;
+        audioFadeOutEndTime = t + AUDIO_FADE_OUT_SECONDS;
+        fadeRemaining = AUDIO_FADE_OUT_SECONDS;
+      } else if (audioFadeOutEndTime !== null) {
+        fadeRemaining = audioFadeOutEndTime - t;
+        if (fadeRemaining <= 0) {
+          audioFadeOutEndTime = null;
+          audioFadeOutTargets = null;
+          fadeRemaining = 0;
+        }
+      }
+      fadeTargets = audioFadeOutTargets;
+    } else {
+      /* フェードアウトの途中で戻ってきたら、0まで落とさず
+         その時の音量からフェードインへつなぐ。ただし
+         実時間でフェードアウトの長さ以上離れていたら、
+         AudioContext が止まって下げきれていなくても
+         消えきったものとして0から上げ直す */
+      var awayMs = audioMutedAtWallTime === null ? Infinity :
+        Date.now() - audioMutedAtWallTime;
+      var interruptedFadeOut = audioFadeOutEndTime !== null &&
+        audioFadeOutEndTime > t &&
+        awayMs < AUDIO_FADE_OUT_SECONDS * 1000;
+      audioFadeOutPending = false;
+      audioFadeOutEndTime = null;
+      audioFadeOutTargets = null;
+      if (audioFadeInPending) {
+        audioFadeInPending = false;
+        audioFadeInEndTime = t + AUDIO_FADE_IN_SECONDS;
+        fadeRemaining = AUDIO_FADE_IN_SECONDS;
+        fadeFromZero = !interruptedFadeOut;
+      } else if (audioFadeInEndTime !== null) {
+        fadeRemaining = audioFadeInEndTime - t;
+        if (fadeRemaining <= 0) {
+          audioFadeInEndTime = null;
+          audioFadeInTargets = null;
+          fadeRemaining = 0;
+        }
+      }
+      fadeTargets = audioFadeInTargets;
+    }
+    /* フェード中に同じ目標で入れ直しが来たら、
+       動かしている途中の予約をそのまま続ける
+       （pagehide と visibilitychange の両方で
+       ミュートになっても、フェードアウトを
+       最初からやり直して長引かせない） */
+    if (fadeRemaining > 0 && !fadeFromZero && fadeTargets &&
+        fadeTargets.bgm === bgmTarget &&
+        fadeTargets.sfx === sfxTarget) {
+      return;
+    }
+    if (fadeRemaining > 0) {
+      var targets = { bgm: bgmTarget, sfx: sfxTarget };
+      if (audioMutedByVisibility) audioFadeOutTargets = targets;
+      else audioFadeInTargets = targets;
+    }
+    /* 先にその時刻以降の予約を消して、今の値を起点として
+       置いてから目標の音量へ寄せる。古い予約が残った
+       ままだと、離れる時に予約した「ゲイン0」に引きず
+       られて戻ってきても0のままになることがある。
+       フェード中は今の値（戻ってきた時の上げ始めは0）から
+       残り時間かけて目標まで直線的に動かす */
+    function setGain(param, target) {
+      if (fadeRemaining > 0 && !fadeFromZero && param.cancelAndHoldAtTime) {
+        /* 動かしている途中の値をそのまま起点にして、
+           新しい目標へ残り時間で寄せ直す */
+        param.cancelAndHoldAtTime(t);
+        param.linearRampToValueAtTime(target, t + fadeRemaining);
+        return;
+      }
+      var current = fadeFromZero ? 0 : param.value;
+      param.cancelScheduledValues(t);
+      param.setValueAtTime(current, t);
+      if (fadeRemaining > 0) {
+        param.linearRampToValueAtTime(target, t + fadeRemaining);
+      } else {
+        param.setTargetAtTime(target, t, 0.01);
+      }
+    }
+    if (bgmGain) setGain(bgmGain.gain, bgmTarget);
+    if (sfxGain) setGain(sfxGain.gain, sfxTarget);
   }
-  /* 非表示中は AudioContext 自体も止める。currentTime が
-     止まるので、BGMのスケジューラもその場で止まり、
-     戻ってきたら続きから鳴る。止める前にゲインを0へ
-     落とす短いフェード（applyAudioVolumes）を済ませて、
-     切り替え時のプチッという音を避ける。表示に戻った時の
-     再開がブラウザに断られた場合は、次のタップの
-     ensureAudio で再開する（ゲインは元に戻してある） */
-  var visibilitySuspendTimer = null;
+  /* タブ非表示／アプリ切替中は、ゲインを0にするだけで
+     AudioContext 自体は止めない（suspend しない）。
+     以前は非表示中に suspend していたが、iPhoneでは
+     離れている間に AudioContext が「interrupted」
+     （割り込み中）になり、戻ってきて resume しても
+     再開できず（Promise が返ってこないこともある）、
+     音が消えたままになることがあった。止めなければ
+     その状態に陥りにくく、戻ってきたらゲインを戻す
+     だけでそのまま鳴る。BGMのスケジューラはミュート中
+     曲の進行を止める（scheduleBgm）ので、曲の位置も
+     進まない。
+
+     それでも iPhone側の都合で AudioContext が止まって
+     しまうことがある（interrupted のまま、または
+     「running」と表示されるのに currentTime が進まない
+     状態）。戻ってきた時とタップした時に、本当に動いて
+     いるか（currentTime が進むか）を確認し、止まって
+     いたら AudioContext を作り直して再開する
+     （scheduleAudioHealthCheck / rebuildAudioContext）。
+     作り直しはまず戻ってきた時点で一度試し、それでも
+     動かなければ次のタップの中で作り直す（タップの
+     中なら iPhoneでも確実に音を出せる）。 */
+  var audioResumeRetryTimer = null;
+  var audioResumeRetriesLeft = 0;
+  var audioHealthTimer = null;
+  /* 作り直しが必要なのにまだできていない状態。
+     次のタップ／ensureAudio で作り直す */
+  var audioRecreatePending = false;
+  /* その場での作り直しを一度試したかどうか。何度も
+     作り直し続けないための歯止めで、音が正常に動いた
+     時と、次に離れた時に戻す */
+  var audioAutoRebuildDone = false;
+  function cancelAudioResumeRetry() {
+    audioResumeRetriesLeft = 0;
+    if (audioResumeRetryTimer !== null) {
+      window.clearTimeout(audioResumeRetryTimer);
+      audioResumeRetryTimer = null;
+    }
+  }
+  function scheduleAudioResumeRetry() {
+    if (audioResumeRetryTimer !== null || audioResumeRetriesLeft <= 0) return;
+    audioResumeRetryTimer = window.setTimeout(function () {
+      audioResumeRetryTimer = null;
+      if (!audioCtx || audioMutedByVisibility || isDocumentHidden()) return;
+      if (audioCtx.state === "running" || audioCtx.state === "closed") return;
+      audioResumeRetriesLeft--;
+      tryResumeAudio();
+      scheduleAudioResumeRetry();
+    }, 250);
+  }
+  function cancelAudioHealthCheck() {
+    if (audioHealthTimer !== null) {
+      window.clearTimeout(audioHealthTimer);
+      audioHealthTimer = null;
+    }
+  }
+  /* AudioContext が本当に動いているか確認する。
+     currentTime を測って少し待ち、進んでいなければ
+     もう一度測り直して（再開した直後かもしれない
+     ため）、それでも進んでいなければ onDead を呼ぶ。
+     すでに確認中なら重ねて予約しない */
+  function scheduleAudioHealthCheck(onDead) {
+    if (!audioCtx || audioHealthTimer !== null) return;
+    if (audioMutedByVisibility || isDocumentHidden()) return;
+    var ctx = audioCtx;
+    var timeAtStart = ctx.currentTime;
+    audioHealthTimer = window.setTimeout(function () {
+      audioHealthTimer = null;
+      if (!audioCtx || audioCtx !== ctx) return;
+      if (audioMutedByVisibility || isDocumentHidden()) return;
+      if (ctx.state === "running" && ctx.currentTime - timeAtStart > 0.02) {
+        audioRecreatePending = false;
+        audioAutoRebuildDone = false;
+        return;
+      }
+      var timeAtRetry = ctx.currentTime;
+      audioHealthTimer = window.setTimeout(function () {
+        audioHealthTimer = null;
+        if (!audioCtx || audioCtx !== ctx) return;
+        if (audioMutedByVisibility || isDocumentHidden()) return;
+        if (ctx.state === "running" && ctx.currentTime - timeAtRetry > 0.02) {
+          audioRecreatePending = false;
+          audioAutoRebuildDone = false;
+          return;
+        }
+        onDead();
+      }, 400);
+    }, 400);
+  }
+  /* 止まっていることが分かった時の対処。まずその場で
+     一度だけ作り直して再開を試み、それでも動かなければ
+     次のタップで作り直すよう覚えておく */
+  function handleDeadAudio() {
+    if (!audioAutoRebuildDone) {
+      audioAutoRebuildDone = true;
+      rebuildAudioContext();
+      scheduleAudioHealthCheck(handleDeadAudio);
+    } else {
+      audioRecreatePending = true;
+    }
+  }
+  /* AudioContext と出力ゲインを作る（最初と作り直しで共通） */
+  function createAudioContext() {
+    try {
+      var ctx = new (window.AudioContext || window.webkitAudioContext)();
+      audioCtx = ctx;
+      bgmGain = ctx.createGain();
+      sfxGain = ctx.createGain();
+      /* 戻ってきた直後に作り直した場合は、フェードインを
+         新しい AudioContext で最初からやり直す。そのため
+         ゲインは0から始めて、pending を立て直す
+         （下の applyAudioVolumes が0から上げていく）。
+         作れなかった時は pending を残し、次に作れた時に
+         フェードインする */
+      var fadeIn = !audioMutedByVisibility &&
+        (audioFadeInPending || audioFadeInEndTime !== null);
+      var muteFactor = (audioMutedByVisibility || fadeIn) ? 0 : 1;
+      bgmGain.gain.value = bgmOutputVolume() * muteFactor;
+      sfxGain.gain.value = audioVolumes.sfx * SFX_VOLUME_SCALE * muteFactor;
+      bgmGain.connect(ctx.destination);
+      sfxGain.connect(ctx.destination);
+      if (fadeIn) {
+        audioFadeInPending = true;
+        audioFadeInEndTime = null;
+        audioFadeInTargets = null;
+        applyAudioVolumes();
+      }
+      /* 表示中に割り込み等で止まったら、その場で再開を
+         試みる（非表示中・ミュート中は試みないので、
+         離れている間のミュートとはぶつからない）。
+         作り直し前の古い AudioContext の合図は無視する */
+      ctx.onstatechange = function () {
+        if (audioCtx !== ctx || audioMutedByVisibility || isDocumentHidden()) return;
+        if (ctx.state !== "running" && ctx.state !== "closed") {
+          audioResumeRetriesLeft = Math.max(audioResumeRetriesLeft, 2);
+          tryResumeAudio();
+          scheduleAudioResumeRetry();
+        }
+      };
+      return true;
+    } catch (e) {
+      audioCtx = null; bgmGain = null; sfxGain = null;
+      return false;
+    }
+  }
+  /* AudioContext を作り直す。古い方を閉じて新しい方に
+     差し替え、ゲインとBGMの予約を新しい時刻に合わせて
+     入れ直す（曲の位置はそのまま続ける）。古い方で
+     作ったノイズのバッファは新しい方では使えない
+     ことがあるので捨てる */
+  function rebuildAudioContext() {
+    var oldCtx = audioCtx;
+    audioCtx = null; bgmGain = null; sfxGain = null;
+    sfxNoiseBuffer = null; noiseBuffer = null;
+    cancelAudioResumeRetry();
+    cancelAudioHealthCheck();
+    if (oldCtx) {
+      try { oldCtx.onstatechange = null; } catch (e) { /* そのまま閉じる */ }
+      try {
+        var closing = oldCtx.close();
+        if (closing && closing.catch) {
+          closing.catch(function () { /* 閉じられなくても新しい方を使う */ });
+        }
+      } catch (e) { /* 閉じられなくても新しい方を使う */ }
+    }
+    if (!createAudioContext()) {
+      audioRecreatePending = true;
+      return Promise.resolve();
+    }
+    audioRecreatePending = false;
+    applyAudioVolumes();
+    if (bgmTimer !== null && bgmEvents) {
+      bgmNextTime = audioCtx.currentTime + 0.06;
+      scheduleBgm();
+    }
+    if (audioCtx.state !== "running" && audioCtx.state !== "closed") {
+      audioResumeRetriesLeft = Math.max(audioResumeRetriesLeft, 2);
+      var resumed = tryResumeAudio();
+      scheduleAudioResumeRetry();
+      return resumed;
+    }
+    scheduleAudioHealthCheck(handleDeadAudio);
+    return Promise.resolve();
+  }
+  /* AudioContext を再開する。表示中でミュートでなければ、
+     suspended でも interrupted でも試みる。再開できたら
+     ゲインを入れ直し、BGMの先読みもその場で埋め直す。
+     再開できているかは健康確認（currentTime が進むか）
+     でも確かめ、止まったままなら作り直す */
+  function tryResumeAudio() {
+    if (!audioCtx || audioMutedByVisibility || isDocumentHidden()) {
+      return Promise.resolve();
+    }
+    var ctx = audioCtx;
+    if (ctx.state === "running") {
+      applyAudioVolumes();
+      if (bgmTimer !== null && bgmEvents) scheduleBgm();
+      scheduleAudioHealthCheck(handleDeadAudio);
+      return Promise.resolve();
+    }
+    if (ctx.state === "closed") {
+      handleDeadAudio();
+      return Promise.resolve();
+    }
+    scheduleAudioHealthCheck(handleDeadAudio);
+    /* iPhoneでは、タップの中で無音の音を一度鳴らすことが
+       割り込み状態からの復帰のきっかけになる場合がある */
+    try {
+      var silentBuffer = ctx.createBuffer(1, 1, ctx.sampleRate);
+      var silentSource = ctx.createBufferSource();
+      silentSource.buffer = silentBuffer;
+      silentSource.connect(ctx.destination);
+      silentSource.start(0);
+    } catch (e) { /* 鳴らせなくても再開自体は試みる */ }
+    var resumePromise;
+    try {
+      resumePromise = Promise.resolve(ctx.resume());
+    } catch (e) {
+      resumePromise = Promise.reject(e);
+    }
+    /* iPhoneでは resume の Promise が返ってこないことが
+       あるので、一定時間で見切りをつける（動いていな
+       ければ健康確認の方が作り直す） */
+    var timeoutPromise = new Promise(function (resolve) {
+      window.setTimeout(resolve, 700);
+    });
+    return Promise.race([resumePromise, timeoutPromise]).then(function () {
+      if (audioCtx !== ctx) return;
+      if (audioMutedByVisibility || isDocumentHidden()) return;
+      if (ctx.state === "running") {
+        cancelAudioResumeRetry();
+        applyAudioVolumes();
+        if (bgmTimer !== null && bgmEvents) scheduleBgm();
+      } else {
+        scheduleAudioResumeRetry();
+      }
+    }).catch(function () {
+      if (audioCtx === ctx) scheduleAudioResumeRetry();
+    });
+  }
   function syncAudioContextWithVisibility() {
     if (!audioCtx) return;
     if (audioMutedByVisibility) {
-      if (visibilitySuspendTimer !== null) return;
-      visibilitySuspendTimer = window.setTimeout(function () {
-        visibilitySuspendTimer = null;
-        if (!audioMutedByVisibility || !audioCtx || audioCtx.state !== "running") return;
-        Promise.resolve(audioCtx.suspend()).then(function () {
-          /* 止めている間に表示に戻っていたら再開し直す */
-          if (!audioMutedByVisibility) syncAudioContextWithVisibility();
-        }).catch(function () { /* 止められなくてもゲイン0で無音 */ });
-      }, 80);
-    } else {
-      if (visibilitySuspendTimer !== null) {
-        window.clearTimeout(visibilitySuspendTimer);
-        visibilitySuspendTimer = null;
-      }
-      if (audioCtx.state === "suspended") {
-        Promise.resolve(audioCtx.resume()).then(function () {
-          /* 再開している間にまた非表示になったら止め直す */
-          if (audioMutedByVisibility) syncAudioContextWithVisibility();
-        }).catch(function () { /* 次のタップで ensureAudio が再開する */ });
-      }
+      /* 離れている間はゲイン0のまま。AudioContext は
+         止めない（上のコメント参照）。再開の試し直しと
+         健康確認は止め、作り直しの歯止めは次に戻って
+         きた時のために戻しておく */
+      cancelAudioResumeRetry();
+      cancelAudioHealthCheck();
+      audioAutoRebuildDone = false;
+      return;
     }
+    audioResumeRetriesLeft = 4;
+    tryResumeAudio();
+    scheduleAudioResumeRetry();
+    scheduleAudioHealthCheck(handleDeadAudio);
   }
   function setAudioMutedByVisibility(hidden) {
+    var wasMuted = audioMutedByVisibility;
     audioMutedByVisibility = !!hidden;
+    /* 離れている間（ミュート）から戻ってきた時だけ、
+       音がじわっと大きくなるようフェードインを予約する。
+       最初に開いた時や、ミュートでない状態での入れ直しでは
+       フェードインしない。逆に離れる時は、音が滑らかに
+       消えるようフェードアウトを予約する（まだ音が
+       鳴っていない時は消す音もないので予約しない） */
+    if (!audioMutedByVisibility && wasMuted) audioFadeInPending = true;
+    if (audioMutedByVisibility && !wasMuted) {
+      audioMutedAtWallTime = Date.now();
+      if (audioCtx) audioFadeOutPending = true;
+    }
     applyAudioVolumes();
     syncAudioContextWithVisibility();
   }
   document.addEventListener("visibilitychange", function () {
-    setAudioMutedByVisibility(document.hidden || document.visibilityState === "hidden");
+    setAudioMutedByVisibility(isDocumentHidden());
   });
   /* ページを離れる時（アプリ切替や戻る操作で保持される場合も
-     含む）も止めておき、表示されたまま戻ってきたら再開する */
+     含む）もミュートしておき、表示されたまま戻ってきたら
+     ミュートを解いて再開する */
   window.addEventListener("pagehide", function () { setAudioMutedByVisibility(true); });
   window.addEventListener("pageshow", function () {
-    if (!document.hidden && document.visibilityState !== "hidden") {
+    if (!isDocumentHidden()) setAudioMutedByVisibility(false);
+  });
+  /* 戻り方によっては visibilitychange や pageshow が来ず、
+     フォーカスだけが戻ることがある。その時も表示中なら
+     ミュートを解いて再開する */
+  window.addEventListener("focus", function () {
+    if (!isDocumentHidden() && audioMutedByVisibility) {
       setAudioMutedByVisibility(false);
+    } else if (!isDocumentHidden()) {
+      audioResumeRetriesLeft = Math.max(audioResumeRetriesLeft, 2);
+      tryResumeAudio();
+      scheduleAudioResumeRetry();
     }
   });
+  /* 戻ってきた直後の再開が断られていた場合の受け皿。
+     画面のどこをタップ／キー入力しても、表示中なら
+     ミュートの取り残しを解いて再開を試みる（キャプチャ
+     段階で受けるので、ゲーム側のタップ処理より先に走り、
+     そのタップの効果音も鳴らせる）。作り直しが必要な
+     ままだったらタップの中で作り直し、running でも
+     currentTime が進んでいないことがあるので、本当に
+     動いているかも確認する。まだ AudioContext が無い
+     時は作らない（最初のタップの扱いは従来通り
+     ensureAudio 側に任せる） */
+  function resumeAudioOnGesture() {
+    if (!audioCtx || isDocumentHidden()) return;
+    if (audioMutedByVisibility) {
+      setAudioMutedByVisibility(false);
+      return;
+    }
+    if (audioRecreatePending) {
+      audioAutoRebuildDone = false;
+      rebuildAudioContext();
+      scheduleAudioHealthCheck(handleDeadAudio);
+      return;
+    }
+    if (audioCtx.state !== "running" && audioCtx.state !== "closed") {
+      audioResumeRetriesLeft = Math.max(audioResumeRetriesLeft, 2);
+      tryResumeAudio();
+      scheduleAudioResumeRetry();
+    } else {
+      scheduleAudioHealthCheck(handleDeadAudio);
+    }
+  }
+  document.addEventListener("pointerdown", resumeAudioOnGesture, { capture: true, passive: true });
+  document.addEventListener("touchend", resumeAudioOnGesture, { capture: true, passive: true });
+  document.addEventListener("click", resumeAudioOnGesture, { capture: true, passive: true });
+  document.addEventListener("keydown", resumeAudioOnGesture, { capture: true, passive: true });
   /* オプションメニューのスライダー用。0〜1に丸めて保存し、
      再生中でもすぐ反映する（BGMは聞きながら調整できる） */
   function setBgmVolume(v) {
@@ -2203,30 +2623,41 @@
     saveAudioVolumes();
   }
   function ensureAudio() {
-    if (!audioCtx) {
-      try {
-        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-        bgmGain = audioCtx.createGain();
-        sfxGain = audioCtx.createGain();
-        var muteFactor = audioMutedByVisibility ? 0 : 1;
-        bgmGain.gain.value = bgmOutputVolume() * muteFactor;
-        sfxGain.gain.value = audioVolumes.sfx * SFX_VOLUME_SCALE * muteFactor;
-        bgmGain.connect(audioCtx.destination);
-        sfxGain.connect(audioCtx.destination);
-      } catch (e) { audioCtx = null; bgmGain = null; sfxGain = null; /* no audio */ }
-    }
-    if (audioCtx && audioMutedByVisibility) {
+    if (!audioCtx) createAudioContext();
+    if (!audioCtx) return Promise.resolve();
+    if (audioMutedByVisibility && isDocumentHidden()) {
       /* 非表示中は再開しない（表示に戻った時に再開する） */
       syncAudioContextWithVisibility();
       return Promise.resolve();
     }
-    if (audioCtx && audioCtx.state === "suspended") {
-      /* 再開が終わるまでの Promise を返す。最初に開いた時の
-         タイトルタップのように、タップ直後に鳴らす音は
-         これを待ってから鳴らさないと、再開前に予約した音が
-         消えてしまうことがある */
-      return Promise.resolve(audioCtx.resume()).catch(function () { /* no audio */ });
+    if (audioMutedByVisibility) {
+      /* 表示中なのにミュートが取り残されていたら解く
+         （戻り方によっては解除の合図が来ないことがある） */
+      setAudioMutedByVisibility(false);
     }
+    if (audioRecreatePending) {
+      /* 作り直しが必要なままだったら、ここで作り直す
+         （タイトルタップなど、タップの中から呼ばれる
+         ことが多いので iPhoneでも確実に音を出せる） */
+      audioAutoRebuildDone = false;
+      var rebuilt = rebuildAudioContext();
+      scheduleAudioHealthCheck(handleDeadAudio);
+      return rebuilt;
+    }
+    if (audioCtx.state !== "running") {
+      /* 再開が終わるまでの Promise を返す（ただし
+         tryResumeAudio 側で一定時間で見切りをつける）。
+         最初に開いた時のタイトルタップのように、タップ
+         直後に鳴らす音はこれを待ってから鳴らさないと、
+         再開前に予約した音が消えてしまうことがある。
+         suspended だけでなく iPhoneの interrupted
+         （割り込み中）でも再開する */
+      audioResumeRetriesLeft = Math.max(audioResumeRetriesLeft, 2);
+      var resumed = tryResumeAudio();
+      scheduleAudioResumeRetry();
+      return resumed;
+    }
+    scheduleAudioHealthCheck(handleDeadAudio);
     return Promise.resolve();
   }
   function tone(freq, dur, type, vol, delay, slideTo) {
@@ -2565,10 +2996,19 @@
   /* 先読みスケジューラ: 少し先のステップまで予約してループさせる。
      BGM音量0の間も進行し、音だけが止まる（tone と同じ扱い）。
      スライダーを上げれば、その場面の曲が途中から聞こえる。
-     タブを離れてタイマーが止まっていた間は、過ぎたステップを
-     まとめて鳴らさず現在時刻から再開する */
+     タブを離れている間（ミュート中）は曲の進行を止め、
+     戻ってきたらその位置から続ける。タイマーが止まって
+     いた間や AudioContext を作り直した後は、過ぎた／
+     遠い先のステップをまとめて鳴らさず現在時刻から
+     再開する */
   function scheduleBgm() {
-    if (bgmNextTime < audioCtx.currentTime - 0.25) {
+    if (!audioCtx || !bgmEvents) return;
+    if (audioMutedByVisibility) {
+      bgmNextTime = audioCtx.currentTime + 0.06;
+      return;
+    }
+    if (bgmNextTime < audioCtx.currentTime - 0.25 ||
+        bgmNextTime > audioCtx.currentTime + 1) {
       bgmNextTime = audioCtx.currentTime + 0.06;
     }
     while (bgmNextTime < audioCtx.currentTime + 0.15) {
@@ -2586,7 +3026,12 @@
      （タイトル→通常など、同じ「のんびり波」のまま途切れない）。
      音がまだ使えない環境では何もしない */
   function setBgm(scene) {
-    if (scene === bgmScene && bgmTimer !== null) return;
+    if (scene === bgmScene && bgmTimer !== null) {
+      /* 同じ曲のまま切り替えないが、音が止まっていたら
+         ここでも再開・作り直しを試みる */
+      ensureAudio();
+      return;
+    }
     var track = BGM_TRACKS[scene];
     if (!track) return;
     stopBgm();
